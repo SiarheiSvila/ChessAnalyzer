@@ -45,7 +45,7 @@ export class GameAnalyzer {
   public async analyzePgn(pgn: string, options: AnalyzeGameOptions = {}): Promise<RawAnalysisResult> {
     this.positionEvaluator.clearCache();
 
-    const depth = options.depth ?? 12;
+    const depth = options.depth ?? 10;
     const deepDepth = options.deepDepth ?? Math.min(depth + 6, 22);
     const enableDeepPass = options.enableDeepPass !== false;
     const criticalCplThreshold = options.criticalCplThreshold ?? 120;
