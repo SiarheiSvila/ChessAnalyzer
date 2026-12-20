@@ -113,26 +113,27 @@ export class AnalysisJobManager {
         pgn: request.pgn,
       };
 
-      this.store.update(jobId, {
-        state: 'completed',
-        progress: 100,
-        result,
-      });
-
+      // Persist before exposing the completed state so a client that sees "completed" can always load the result.
       if (this.analysisResultStore) {
-        const completedRecord = this.store.get(jobId);
-        if (!completedRecord) {
+        const runningRecord = this.store.get(jobId);
+        if (!runningRecord) {
           throw new AppError('Completed job was not found in memory store.', 'JOB_STATE_ERROR', { jobId });
         }
 
         await this.analysisResultStore.save({
           jobId,
-          createdAt: completedRecord.createdAt,
-          completedAt: completedRecord.updatedAt,
+          createdAt: runningRecord.createdAt,
+          completedAt: new Date().toISOString(),
           analysisVersion: 1,
           result,
         });
       }
+
+      this.store.update(jobId, {
+        state: 'completed',
+        progress: 100,
+        result,
+      });
 
       console.info('[AnalysisJobManager] Job completed', {
         jobId,
