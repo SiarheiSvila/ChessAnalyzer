@@ -20,7 +20,10 @@
       "WebFetch(domain:www.reddit.com)",
       "WebFetch(domain:github.com)",
       "WebFetch(domain:chessify.me)",
-      "WebFetch(domain:www.chessprogramming.org)"
+      "WebFetch(domain:www.chessprogramming.org)",
+      "Read(//Users/sergeysvila/Downloads/**)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)"
     ]
   }
 }
