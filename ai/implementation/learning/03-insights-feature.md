@@ -290,3 +290,17 @@ Colour split (82.8 vs 80.7) is below any sensible threshold: do not surface it a
 - **I-2 "Where you give it away" insight:** share of errors made when ahead and their CPL cost, with the top examples.
 - **I-3 Confidence labels:** show the sample size on each insight and downgrade wording when n is small; hide insights below thresholds instead of showing weak ones.
 - **I-4 Insight regression test:** compute insights over fixtures (01 DQ-1) and pin the output, so rule changes show up as reviewed diffs.
+
+## 13. Weakness lifecycle and progression (implemented 2026-12-20)
+
+Idea from the owner: a weakness (for example "you allow forks") should appear when the games show it and disappear once recent games no longer do, so the list reacts as new games are uploaded. Implemented as a stateless recomputation, not a stored lifecycle.
+
+- **No stored state.** `computeInsights` re-evaluates every pattern from the stored analyses on each request. Nothing needs invalidating when games are added, deleted or re-analysed.
+- **Three windows per pattern:** all games (strict sample-size rules, defines whether a weakness exists), the last N games (default 5, `?recent=` clamps to 3-20) and the games before those (the baseline). Order is played date, then upload time (most games have no clock time, so same-day order is the upload order).
+- **Statuses** on each weakness (`progress`): `recovered`, `improving`, `persistent`, `worsening`, `not_enough_data`, plus `emerging` for weaknesses only the recent games show. The response lists `insights` (still active), `recovered` and `emerging` separately, so a fix is shown rather than silently dropped.
+- **Hysteresis against small samples.** A weakness is `recovered` only when it is clearly gone (`released`: for example the phase rate is below the other phases, the first-error share is at most half the trigger, no thrown games, no confirmed tactics), not merely under the trigger line; borderline cases show as `improving`. A 5-game window flipped the middlegame to "recovered" with a plain threshold while 10 games showed it persisting, which is what this guards against.
+- **Rare tactics need expected events.** A tactic is only called recovered when the recent window should have shown at least 3 at the old rate; otherwise `not_enough_data`. Zero discovered attacks in 200 moves at 0.5 per 100 moves proves nothing.
+- **Tactic vulnerabilities count confirmed tactics only.** `isTacticConfirmed` replays the stored `threatLine` (4 plies) from the position after the move and requires a loss of at least 2 pawns of material. This is engine-free and matches the precision proxy used in 02 section 11.2. On the owner's 66 games: 99 confirmed forks, about 3.8 per 100 moves.
+- **Also returned:** summaries for all, recent and baseline games, and a per-game timeline (accuracy, errors and blunders per 100 moves, outcome, `recent` flag) for charting progression.
+
+Known limits: windows of 5 games are noisy by nature and are labelled as such in each `progress.note`; the owner's idea of dropping a weakness after exactly n clean games is approximated by `recovered`, which is evidence-based rather than a fixed count. Not done: UI page, opening insights (needs an ECO table), puzzles.

@@ -1,9 +1,10 @@
 import type { GamePhase } from '../analysis/dto/AnalysisResult';
 import type { MoveLabel } from '../analysis/Scoring';
 
-export type InsightKind = 'phase_weakness' | 'early_error' | 'conversion' | 'context';
+export type InsightKind = 'phase_weakness' | 'early_error' | 'conversion' | 'context' | 'tactic_vulnerability';
 export type Confidence = 'low' | 'medium' | 'high';
 export type Outcome = 'win' | 'loss' | 'draw' | 'unknown';
+export type ProgressStatus = 'recovered' | 'improving' | 'persistent' | 'worsening' | 'emerging' | 'not_enough_data';
 export type PositionContext = 'decided_winning' | 'better' | 'equal' | 'worse' | 'decided_losing';
 
 export interface OwnMove {
@@ -18,11 +19,15 @@ export interface OwnMove {
   evalAfterCp: number;
   isError: boolean;
   fenBefore: string;
+  /** Stored tactical label on an error, with whether the engine line confirms it cost material. */
+  tactic?: { theme: string; confirmed: boolean; attackedPiece?: string };
 }
 
 export interface PlayerGameFacts {
   jobId: string;
   date: string;
+  /** Tie-break for games played on the same day. */
+  createdAt: string;
   opponent: string;
   myColor: 'white' | 'black';
   outcome: Outcome;
@@ -44,6 +49,21 @@ export interface InsightExample {
   date: string;
 }
 
+export interface WindowValue {
+  value: number | null;
+  games: number;
+  /** Observations behind the value (own moves, errors or games, depending on the pattern). */
+  evidence: number;
+}
+
+export interface Progress {
+  status: ProgressStatus;
+  direction: 'lower_is_better' | 'higher_is_better';
+  recent: WindowValue;
+  baseline: WindowValue;
+  note: string;
+}
+
 export interface Insight {
   id: string;
   kind: InsightKind;
@@ -56,6 +76,7 @@ export interface Insight {
   score: number;
   examples: InsightExample[];
   advice?: string;
+  progress?: Progress;
 }
 
 export interface PerformanceSummary {
@@ -69,13 +90,33 @@ export interface PerformanceSummary {
   blundersPer100Moves: number;
 }
 
+export interface TimelinePoint {
+  jobId: string;
+  date: string;
+  outcome: Outcome;
+  accuracy: number;
+  errorsPer100Moves: number;
+  blundersPer100Moves: number;
+  recent: boolean;
+}
+
 export interface InsightsReport {
   player: { names: string[]; source: 'configured' | 'query' | 'inferred' };
   generatedAt: string;
   gamesConsidered: number;
   gamesSkipped: Array<{ jobId: string; reason: SkipReason }>;
+  /** All games, the most recent games, and the games before those. */
   summary: PerformanceSummary;
+  recentSummary: PerformanceSummary;
+  baselineSummary: PerformanceSummary;
+  window: { recentGames: number; recentFrom?: string; baselineGames: number; progressAvailable: boolean };
+  /** Weaknesses seen in all games that the recent games still show (or cannot rule out), ranked by impact. */
   insights: Insight[];
+  /** Weaknesses seen in all games that the recent games no longer show. */
+  recovered: Insight[];
+  /** Weaknesses that are new in the recent games only. */
+  emerging: Insight[];
+  timeline: TimelinePoint[];
   /** Shown instead of insights while there are too few games. */
   needMoreGames?: { have: number; need: number };
 }

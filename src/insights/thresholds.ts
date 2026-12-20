@@ -22,3 +22,28 @@ export const MAX_EXAMPLES = 5;
 export const HEADLINE_COUNT = 5;
 
 export const CONFIDENCE_WEIGHT = { high: 1, medium: 0.6, low: 0.3 } as const;
+
+/** Progression: the most recent games are compared with the games before them. */
+export const DEFAULT_RECENT_GAMES = 5;
+export const MIN_RECENT_GAMES = 3;
+export const MAX_RECENT_GAMES = 20;
+export const MIN_BASELINE_GAMES = 3;
+/** A metric must move by at least this relative amount to count as improving or worsening. */
+export const PROGRESS_RELATIVE_CHANGE = 0.25;
+
+/** Minimum evidence inside the recent window before it can say anything about a pattern. */
+export const RECENT_MIN_PHASE_MOVES = 20;
+export const RECENT_MIN_TIMING_GAMES = 3;
+export const RECENT_MIN_AHEAD_GAMES = 3;
+export const RECENT_MIN_ERRORS = 6;
+export const RECENT_MIN_OWN_MOVES = 100;
+
+/** A tactic counts as confirmed when the engine's reply costs the owner this much material within the line. */
+export const TACTIC_CONFIRM_PLIES = 4;
+export const TACTIC_CONFIRM_MATERIAL = 2;
+export const TACTIC_MIN_OCCURRENCES = 5;
+export const TACTIC_MIN_GAMES = 3;
+export const TACTIC_EMERGING_OCCURRENCES = 3;
+
+/** A rare tactic can only be called recovered if the recent window should have shown at least this many at the old rate. */
+export const TACTIC_MIN_EXPECTED_EVENTS = 3;

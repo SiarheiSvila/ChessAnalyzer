@@ -2,6 +2,7 @@ import { analysisQuality } from '../analysis/AnalysisQuality';
 import { gameNames, resolvePlayerSide } from '../analysis/PlayerIdentity';
 import { scoreToBoundedCp } from '../analysis/Scoring';
 import type { PersistedAnalysisRecord } from '../storage/AnalysisResultStore';
+import { isTacticConfirmed } from './tactics';
 import type { Outcome, OwnMove, PlayerGameFacts, SkipReason } from './types';
 
 const ERROR_LABELS = new Set(['Inaccuracy', 'Mistake', 'Blunder']);
@@ -57,6 +58,13 @@ export function extractGameFacts(record: PersistedAnalysisRecord, aliases: strin
       evalAfterCp: scoreToBoundedCp(move.evalAfter),
       isError: ERROR_LABELS.has(move.label),
       fenBefore: move.fenBefore,
+      tactic: ERROR_LABELS.has(move.label) && move.coaching?.tacticalTheme
+        ? {
+            theme: move.coaching.tacticalTheme.theme,
+            attackedPiece: move.coaching.tacticalTheme.attackedPiece,
+            confirmed: isTacticConfirmed(move.fenAfter, move.coaching.threatLine, color),
+          }
+        : undefined,
     }));
 
   if (moves.length === 0) {
@@ -69,6 +77,7 @@ export function extractGameFacts(record: PersistedAnalysisRecord, aliases: strin
   return {
     jobId: record.jobId,
     date: playedDate(record),
+    createdAt: record.createdAt,
     opponent: (resolution.side === 'white' ? names.black : names.white) || 'Unknown',
     myColor: resolution.side,
     outcome: outcomeFor(record.result.game.result ?? record.result.game.headers?.Result, resolution.side),

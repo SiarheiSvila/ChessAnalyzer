@@ -4,9 +4,22 @@ import assert from 'node:assert/strict';
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from '../../src/analysis/dto/AnalysisResult';
 import { computeInsights } from '../../src/insights/computeInsights';
 import { extractGameFacts } from '../../src/insights/facts';
-import { advantageConversion, confidenceFor, earlyErrors, errorsFromGoodPositions, phaseWeakness, positionContext } from '../../src/insights/generators';
+import {
+  confidenceFor,
+  evaluateConversion,
+  evaluateEarlyErrors,
+  evaluateErrorsWhenAhead,
+  evaluatePhases,
+  evaluateTactics,
+  positionContext,
+} from '../../src/insights/generators';
+import type { PatternEval } from '../../src/insights/generators';
+import { isTacticConfirmed } from '../../src/insights/tactics';
 import type { PlayerGameFacts } from '../../src/insights/types';
 import type { PersistedAnalysisRecord } from '../../src/storage/AnalysisResultStore';
+
+// White queen on d1 is left en prise: the line is black taking it for free, then a quiet reply.
+const CONFIRMING_LINE = { fen: '4k3/8/8/8/8/8/3q4/3QK3 b - - 0 1', line: ['d2d1'] };
 
 interface MoveSpec { phase: GamePhase; error?: boolean; before?: number; after?: number; cpl?: number }
 
@@ -69,43 +82,78 @@ describe('extractGameFacts', () => {
   });
 });
 
-describe('insight generators', () => {
+describe('pattern evaluators', () => {
   const games = (n: number, errors: Record<GamePhase, number>) => facts(Array.from({ length: n }, (_, i) => record(`g${i}`, { moves: phasedMoves(errors) })));
+  const find = (evals: PatternEval[], id: string): PatternEval => evals.find((e) => e.id === id) as PatternEval;
 
-  it('finds the weakest phase only when it clearly stands out and has enough games', () => {
-    const [insight] = phaseWeakness(games(6, { opening: 1, middlegame: 5, endgame: 1 }));
-    assert.equal(insight.id, 'phase:middlegame');
-    assert.equal(insight.metric.value, 50);
-    assert.equal(insight.confidence, 'high');
-    assert.ok(insight.examples.length > 0 && insight.examples.length <= 5);
+  it('triggers the phase weakness only when it stands out and the sample is large enough', () => {
+    const evals = evaluatePhases(games(6, { opening: 1, middlegame: 5, endgame: 1 }), 'strict');
+    const middlegame = find(evals, 'phase:middlegame');
+    assert.equal(middlegame.triggered, true);
+    assert.equal(middlegame.metric, 50);
+    assert.equal(middlegame.insight?.title, 'Middlegame is your weakest phase');
+    assert.equal(find(evals, 'phase:opening').triggered, false);
 
-    assert.deepEqual(phaseWeakness(games(6, { opening: 3, middlegame: 3, endgame: 3 })), []);
-    assert.deepEqual(phaseWeakness(games(4, { opening: 1, middlegame: 5, endgame: 1 })), []);
+    assert.ok(evaluatePhases(games(6, { opening: 3, middlegame: 3, endgame: 3 }), 'strict').every((e) => !e.triggered));
+    assert.ok(evaluatePhases(games(4, { opening: 1, middlegame: 5, endgame: 1 }), 'strict').every((e) => !e.triggered));
+    assert.equal(find(evaluatePhases(games(3, { opening: 1, middlegame: 5, endgame: 1 }), 'recent'), 'phase:middlegame').triggered, true);
+  });
+
+  it('marks a phase as released only when it is clearly below the others', () => {
+    const clearlyBetter = find(evaluatePhases(games(5, { opening: 3, middlegame: 1, endgame: 3 }), 'recent'), 'phase:middlegame');
+    assert.equal(clearlyBetter.released, true);
+    const borderline = find(evaluatePhases(games(5, { opening: 3, middlegame: 3, endgame: 3 }), 'recent'), 'phase:middlegame');
+    assert.equal(borderline.triggered, false);
+    assert.equal(borderline.released, false);
   });
 
   it('reports early first errors only when they are common', () => {
     const early = facts(Array.from({ length: 6 }, (_, i) => record(`e${i}`, { moves: [{ phase: 'opening', error: true }, ...phasedMoves({ opening: 0, middlegame: 0, endgame: 0 }, 3)] })));
-    assert.equal(earlyErrors(early)[0].kind, 'early_error');
+    assert.equal(evaluateEarlyErrors(early, 'strict').triggered, true);
     const late = facts(Array.from({ length: 6 }, (_, i) => record(`l${i}`, { moves: [...Array.from({ length: 12 }, () => ({ phase: 'opening' as GamePhase })), { phase: 'middlegame', error: true }] })));
-    assert.deepEqual(earlyErrors(late), []);
+    assert.equal(evaluateEarlyErrors(late, 'strict').triggered, false);
   });
 
   it('counts conversion and picks the turning point of games that were not won', () => {
     const converted = Array.from({ length: 4 }, (_, i) => record(`w${i}`, { moves: [{ phase: 'middlegame', before: 400, after: 400 }] }));
     const thrown = record('lost', { result: '0-1', moves: [{ phase: 'middlegame', before: 400, after: 350 }, { phase: 'middlegame', error: true, before: 450, after: -100, cpl: 550 }, { phase: 'endgame', before: -100, after: -300 }] });
-    const [insight] = advantageConversion(facts([...converted, thrown]));
-    assert.equal(insight.metric.value, 80);
-    assert.equal(insight.sample.occurrences, 1);
-    assert.equal(insight.examples[0].jobId, 'lost');
-    assert.equal(insight.examples[0].ply, 3);
-    assert.deepEqual(advantageConversion(facts(converted.slice(0, 3))), []);
+    const evaluation = evaluateConversion(facts([...converted, thrown]), 'strict');
+    assert.equal(evaluation.metric, 80);
+    assert.equal(evaluation.insight?.sample.occurrences, 1);
+    assert.equal(evaluation.insight?.examples[0].jobId, 'lost');
+    assert.equal(evaluation.insight?.examples[0].ply, 3);
+    assert.equal(evaluateConversion(facts(converted.slice(0, 3)), 'strict').triggered, false);
   });
 
   it('flags errors made when already better, not when equal', () => {
     const ahead = facts(Array.from({ length: 5 }, (_, i) => record(`a${i}`, { moves: Array.from({ length: 3 }, () => ({ phase: 'middlegame' as GamePhase, error: true, before: 300, after: 50 })) })));
-    assert.equal(errorsFromGoodPositions(ahead)[0].metric.value, 100);
+    assert.equal(evaluateErrorsWhenAhead(ahead, 'strict').metric, 100);
     const equal = facts(Array.from({ length: 5 }, (_, i) => record(`q${i}`, { moves: Array.from({ length: 3 }, () => ({ phase: 'middlegame' as GamePhase, error: true, before: 0, after: -200 })) })));
-    assert.deepEqual(errorsFromGoodPositions(equal), []);
+    assert.equal(evaluateErrorsWhenAhead(equal, 'strict').triggered, false);
+  });
+
+  it('counts only confirmed tactics and honours strict versus recent thresholds', () => {
+    const withTactics = (confirmed: boolean) => facts(Array.from({ length: 4 }, (_, i) => {
+      const r = record(`t${i}`, { moves: Array.from({ length: 10 }, (_v, j) => ({ phase: 'middlegame' as GamePhase, error: j < 2 })) });
+      r.result.moves.forEach((m) => {
+        if (m.label === 'Mistake') m.coaching = { type: 'bad_move', primaryReason: 'x', reasonCodes: ['allows_fork'], scoreGapCp: 200, bestLine: [], playedLine: [], sequenceLength: 1, tacticalTheme: { theme: 'fork', attackedPiece: 'rook' }, threatLine: confirmed ? CONFIRMING_LINE.line : [] };
+        if (m.label === 'Mistake') { m.fenAfter = CONFIRMING_LINE.fen; }
+      });
+      return r;
+    }));
+    const confirmedGames = withTactics(true);
+    const fork = evaluateTactics(confirmedGames, 'strict').find((e) => e.id === 'tactic:fork') as PatternEval;
+    assert.equal(fork.triggered, true);
+    assert.equal(fork.insight?.kind, 'tactic_vulnerability');
+    assert.equal(fork.insight?.sample.occurrences, 8);
+
+    const unconfirmed = evaluateTactics(withTactics(false), 'strict').find((e) => e.id === 'tactic:fork') as PatternEval;
+    assert.equal(unconfirmed.triggered, false);
+    assert.equal(unconfirmed.metric, 0);
+
+    const recentOne = evaluateTactics(confirmedGames.slice(0, 1), 'recent').find((e) => e.id === 'tactic:fork') as PatternEval;
+    assert.equal(recentOne.triggered, true);
+    assert.equal(recentOne.released, false);
   });
 
   it('buckets position context and confidence', () => {
@@ -117,6 +165,15 @@ describe('insight generators', () => {
     assert.equal(confidenceFor(20, 6), 'high');
     assert.equal(confidenceFor(9, 3), 'medium');
     assert.equal(confidenceFor(20, 2), 'low');
+  });
+});
+
+describe('tactic confirmation', () => {
+  it('confirms when the reply line costs the owner material and not otherwise', () => {
+    assert.equal(isTacticConfirmed(CONFIRMING_LINE.fen, CONFIRMING_LINE.line, 'w'), true);
+    assert.equal(isTacticConfirmed(CONFIRMING_LINE.fen, CONFIRMING_LINE.line, 'b'), false);
+    assert.equal(isTacticConfirmed(CONFIRMING_LINE.fen, [], 'w'), false);
+    assert.equal(isTacticConfirmed(CONFIRMING_LINE.fen, ['zzzz'], 'w'), false);
   });
 });
 
@@ -146,5 +203,64 @@ describe('computeInsights', () => {
     const scores = report.insights.map((insight) => insight.score);
     assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
     assert.equal(report.insights[0].id, 'phase:middlegame');
+  });
+});
+
+describe('progression', () => {
+  const day = (i: number): string => `2026.03.${String(i + 1).padStart(2, '0')}`;
+  const series = (specs: Array<Record<GamePhase, number>>): PersistedAnalysisRecord[] =>
+    specs.map((errors, i) => record(`g${i}`, { moves: phasedMoves(errors), date: day(i) }));
+  const bad = { opening: 1, middlegame: 5, endgame: 1 };
+  const fixed = { opening: 2, middlegame: 0, endgame: 2 };
+  const env = {} as NodeJS.ProcessEnv;
+  const status = (report: ReturnType<typeof computeInsights>, id: string): string | undefined =>
+    [...report.insights, ...report.recovered, ...report.emerging].find((i) => i.id === id)?.progress?.status;
+
+  it('moves a weakness to recovered when the recent games clearly no longer show it', () => {
+    const records = series([...Array(8).fill(bad), ...Array(5).fill(fixed)]);
+    const report = computeInsights(records, { playerOverride: 'me', recentGames: 5, env });
+
+    assert.equal(report.window.progressAvailable, true);
+    assert.equal(report.window.recentGames, 5);
+    assert.equal(report.window.baselineGames, 8);
+    assert.equal(report.recovered.map((i) => i.id).includes('phase:middlegame'), true);
+    assert.equal(report.insights.map((i) => i.id).includes('phase:middlegame'), false);
+    assert.equal(status(report, 'phase:middlegame'), 'recovered');
+  });
+
+  it('keeps a weakness active and reports it as persistent when the recent games still show it', () => {
+    const report = computeInsights(series(Array(13).fill(bad)), { playerOverride: 'me', recentGames: 5, env });
+    assert.equal(status(report, 'phase:middlegame'), 'persistent');
+    assert.equal(report.recovered.length, 0);
+  });
+
+  it('reports a weakness that only the recent games show as emerging with low confidence', () => {
+    const calm = { opening: 2, middlegame: 2, endgame: 2 };
+    const report = computeInsights(series([...Array(40).fill(calm), ...Array(5).fill(bad)]), { playerOverride: 'me', recentGames: 5, env });
+    const emerging = report.emerging.find((i) => i.id === 'phase:middlegame');
+    assert.ok(emerging);
+    assert.equal(emerging.confidence, 'low');
+    assert.equal(emerging.progress?.status, 'emerging');
+  });
+
+  it('has no progression until there are enough games before the recent window, and clamps the window', () => {
+    const few = computeInsights(series(Array(6).fill(bad)), { playerOverride: 'me', recentGames: 5, env });
+    assert.equal(few.window.progressAvailable, false);
+    assert.equal(few.recovered.length + few.emerging.length, 0);
+    assert.ok(few.insights.every((i) => i.progress === undefined));
+
+    const clamped = computeInsights(series(Array(30).fill(bad)), { playerOverride: 'me', recentGames: 1, env });
+    assert.equal(clamped.window.recentGames, 3);
+  });
+
+  it('orders games by played date then upload time and flags the recent ones in the timeline', () => {
+    const records = series(Array(8).fill(bad));
+    records.reverse();
+    const report = computeInsights(records, { playerOverride: 'me', recentGames: 3, env });
+    assert.deepEqual(report.timeline.map((point) => point.jobId), ['g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7']);
+    assert.deepEqual(report.timeline.filter((point) => point.recent).map((point) => point.jobId), ['g5', 'g6', 'g7']);
+    assert.equal(report.window.recentFrom, '2026-03-06');
+    assert.equal(report.recentSummary.games, 3);
+    assert.equal(report.baselineSummary.games, 5);
   });
 });
