@@ -82,3 +82,42 @@ describe('upgradeRecord', () => {
     }
   });
 });
+
+describe('upgradeRecord coaching stage', () => {
+  const MATE_FEN = '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1';
+  const v2WithStaleCoaching = (): PersistedAnalysisRecord => {
+    const record = v1Record();
+    const move = {
+      ...record.result.moves[0],
+      fenBefore: MATE_FEN,
+      uciMove: 'a1a2',
+      san: 'Ra2',
+      cpl: 300,
+      evalBefore: { kind: 'cp' as const, value: 0 },
+      evalAfter: { kind: 'cp' as const, value: -300 },
+      evalBestAfter: { kind: 'mate' as const, value: 1 },
+      coaching: { type: 'bad_move' as const, primaryReason: 'x', reasonCodes: [], scoreGapCp: 0, bestLine: ['a1a8'], playedLine: [], sequenceLength: 1 },
+    };
+    return { ...record, analysisVersion: CURRENT_ANALYSIS_VERSION, result: { ...record.result, moves: [move as AnalyzedMove] } };
+  };
+
+  it('adds missedTactic to stored coaching without changing the analysis version', () => {
+    const original = v2WithStaleCoaching();
+    const upgraded = upgradeRecord(original);
+
+    assert.notEqual(upgraded, original);
+    assert.equal(upgraded.analysisVersion, CURRENT_ANALYSIS_VERSION);
+    assert.equal(upgraded.migratedFrom, undefined);
+    assert.equal(upgraded.result.settings.coachingVersion, 2);
+    assert.equal(upgraded.result.moves[0].coaching?.missedTactic?.kind, 'mate');
+    assert.equal(upgraded.result.moves[0].coaching?.missedTactic?.bestSan, 'Ra8#');
+    assert.equal(original.result.moves[0].coaching?.missedTactic, undefined);
+    assert.equal(upgradeRecord(upgraded), upgraded);
+  });
+
+  it('leaves records without coaching untouched', () => {
+    const record = v2WithStaleCoaching();
+    record.result.moves = record.result.moves.map((move) => ({ ...move, coaching: undefined }));
+    assert.equal(upgradeRecord(record), record);
+  });
+});

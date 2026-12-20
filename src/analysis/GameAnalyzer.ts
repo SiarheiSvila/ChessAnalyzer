@@ -13,7 +13,7 @@ import {
   scoreToBoundedCp,
   summarizeBySide,
 } from './Scoring';
-import { currentScoringSettings } from './dto/schema';
+import { CURRENT_COACHING_VERSION, currentScoringSettings } from './dto/schema';
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from './dto/AnalysisResult';
 import type { UciScore } from '../engine/uci/UciTypes';
 
@@ -107,6 +107,7 @@ export class GameAnalyzer {
         deepDepth,
         deepReanalyzedPlies: deepReanalyzeIndexes.length,
         scoring: currentScoringSettings(),
+        coachingVersion: enableCoaching ? CURRENT_COACHING_VERSION : undefined,
         cache,
       },
       moves,
@@ -185,7 +186,8 @@ export class GameAnalyzer {
       // Threat line: engine's best continuation from fenAfter (how the opponent punishes the mistake).
       // Mirrors how bestLine comes from evalBefore — both now evaluated at the same depth and multiPv.
       const threatLine = (evalAfter.info.pv ?? []).slice(0, GameAnalyzer.COACHING_PLAYED_LINE_MAX_MOVES);
-      const coaching = this.coachingClassifier.classifyMove(analyzedMove, bestLine, playedLine);
+      const previousMoveUci = coachingOptions.plies.find((candidate) => candidate.ply === ply.ply - 1)?.uciMove;
+      const coaching = this.coachingClassifier.classifyMove(analyzedMove, bestLine, playedLine, previousMoveUci);
       if (coaching) {
         analyzedMove.coaching = {
           ...coaching,

@@ -236,3 +236,37 @@ describe('CoachingClassifier reason classification', () => {
     assert.deepEqual(explanation.reasonCodes, ['wins_mate']);
   });
 });
+
+describe('CoachingClassifier missed tactics', () => {
+  const classifier = new CoachingClassifier();
+  const base = (cpl: number): AnalyzedMove => ({
+    ply: 1, san: 'Ra2', uciMove: 'a1a2', color: 'w',
+    fenBefore: '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1', fenAfter: '6k1/5ppp/8/8/8/8/R7/4K3 b - - 1 1',
+    bestMove: 'a1a8', evalBefore: { kind: 'cp', value: 0 }, evalAfter: { kind: 'cp', value: -cpl }, evalBestAfter: { kind: 'mate', value: 1 },
+    cpl, label: 'Blunder', gamePhase: 'middlegame', isCritical: true, criticalReasons: [], evalSwingCp: cpl, pv: ['a1a8'],
+  });
+
+  it('records the tactic the played move missed', () => {
+    const explanation = classifier.classifyMove(base(300), ['a1a8'], [])!;
+    assert.equal(explanation.missedTactic?.kind, 'mate');
+    assert.equal(explanation.missedTactic?.mateIn, 1);
+    assert.equal(explanation.missedTactic?.bestSan, 'Ra8#');
+  });
+
+  it('makes the missed tactic the headline reason and the move a bad move', () => {
+    const explanation = classifier.classifyMove(base(300), ['a1a8'], [])!;
+    assert.equal(explanation.type, 'bad_move');
+    assert.equal(explanation.reasonCodes[0], 'missed_mate');
+    assert.equal(explanation.primaryReason, 'Missed a mate');
+  });
+
+  it('does not report a missed tactic when the played move was nearly as good', () => {
+    assert.equal(classifier.classifyMove(base(50), ['a1a8'], [])!.missedTactic, undefined);
+  });
+
+  it('ignores a simple recapture as a tactic', () => {
+    const recapture = base(300);
+    recapture.fenBefore = '4k3/8/8/3r4/8/8/8/3QK3 w - - 0 1';
+    assert.equal(classifier.classifyMove(recapture, ['d1d5'], [], 'd6d5')!.missedTactic, undefined);
+  });
+});

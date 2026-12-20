@@ -10,6 +10,12 @@ import { DECISIVE_CP, HIGH_CPL_THRESHOLD, SWING_THRESHOLD_CP } from '../Critical
  */
 export const CURRENT_ANALYSIS_VERSION = 2;
 
+/**
+ * Version of the stored coaching fields, separate from the analysis version because coaching can be re-derived from
+ * stored data without an engine. 1: no missedTactic. 2: adds coaching.missedTactic.
+ */
+export const CURRENT_COACHING_VERSION = 2;
+
 export function currentScoringSettings(): ScoringSettings {
   return {
     cpClamp: CP_CLAMP,

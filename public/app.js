@@ -48,6 +48,7 @@
     coachingThreatBtn: document.getElementById('coachingThreatBtn'),
     coachingReason: document.getElementById('coachingReason'),
     coachingScoreGap: document.getElementById('coachingScoreGap'),
+    coachingMissed: document.getElementById('coachingMissed'),
     coachingSequence: document.getElementById('coachingSequence'),
     coachingTags: document.getElementById('coachingTags'),
     coachingEmpty: document.getElementById('coachingEmpty'),
@@ -338,6 +339,7 @@
     if (!coachingState.coaching) {
       elements.coachingReason.textContent = 'Reason: -';
       elements.coachingScoreGap.textContent = 'Score Gap: -';
+      elements.coachingMissed.hidden = true;
       elements.coachingSequence.textContent = 'Sequence: -';
       elements.coachingTags.textContent = 'Tags: -';
       elements.coachingEmpty.textContent = 'No coaching data for selected move.';
@@ -357,6 +359,9 @@
 
     elements.coachingReason.textContent = `Reason: ${coachingState.coaching.primaryReason || '-'}`;
     elements.coachingScoreGap.textContent = `Score Gap: ${Number.isFinite(coachingState.coaching.scoreGapCp) ? coachingState.coaching.scoreGapCp : '-'}`;
+    const missedText = window.UiHelpers.describeMissedTactic(coachingState.coaching.missedTactic);
+    elements.coachingMissed.textContent = missedText;
+    elements.coachingMissed.hidden = missedText === '';
     elements.coachingSequence.textContent = `Sequence: ${sequenceLabel}`;
     elements.coachingTags.textContent = `Tags: ${tags.length > 0 ? tags.join(', ') : '-'}`;
     elements.coachingEmpty.textContent = coachingState.isActiveForMove

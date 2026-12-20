@@ -53,6 +53,8 @@ export interface RawAnalysisResult {
     deepReanalyzedPlies: number;
     /** Scoring rules the derived fields were computed with (absent on v1 data). */
     scoring?: ScoringSettings;
+    /** Which coaching fields the stored explanations carry (absent or 1 means no missedTactic). */
+    coachingVersion?: number;
     cache: {
       hits: number;
       misses: number;

@@ -103,3 +103,16 @@ describe('UI helpers', () => {
     assert.equal(blackWinningAfterWhiteMove, 40);
   });
 });
+describe('UI helpers: missed tactics', () => {
+  it('describes what was missed and the best move', () => {
+    assert.equal(helpers.describeMissedTactic({ kind: 'mate', mateIn: 2, gain: 0, bestSan: 'Qd1+' }), 'Missed: mate in 2. Best was Qd1+.');
+    assert.equal(helpers.describeMissedTactic({ kind: 'free_piece', target: 'r', gain: 5 }), 'Missed: a free rook.');
+    assert.equal(helpers.describeMissedTactic({ kind: 'fork', target: 'k', gain: 5, bestSan: 'Nc7+' }), 'Missed: a fork with check, winning 5 pawns of material. Best was Nc7+.');
+    assert.equal(helpers.describeMissedTactic({ kind: 'material', gain: 3 }), 'Missed: a forced win of 3 pawns of material.');
+  });
+
+  it('returns nothing when there is no missed tactic', () => {
+    assert.equal(helpers.describeMissedTactic(undefined), '');
+    assert.equal(helpers.describeMissedTactic({ kind: 'unknown' }), '');
+  });
+});

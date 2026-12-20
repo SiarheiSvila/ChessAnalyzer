@@ -149,7 +149,31 @@
     };
   }
 
+  const TARGET_NAMES = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn', k: 'king' };
+
+  /** One line for the coaching panel, for example "Missed: mate in 1. Best was Rd7#." Empty when nothing was missed. */
+  function describeMissedTactic(missed) {
+    if (!missed || typeof missed.kind !== 'string') {
+      return '';
+    }
+
+    const target = TARGET_NAMES[missed.target] || 'piece';
+    const what = {
+      mate: `mate in ${missed.mateIn || 1}`,
+      free_piece: `a free ${target}`,
+      fork: `a fork${missed.target === 'k' ? ' with check' : ''}, winning ${missed.gain} pawns of material`,
+      material: `a forced win of ${missed.gain} pawns of material`,
+    }[missed.kind];
+
+    if (!what) {
+      return '';
+    }
+
+    return `Missed: ${what}.${missed.bestSan ? ` Best was ${missed.bestSan}.` : ''}`;
+  }
+
   const api = {
+    describeMissedTactic,
     formatEval,
     evalToNumber,
     evalToNumberForPerspective,

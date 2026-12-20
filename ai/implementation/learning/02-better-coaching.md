@@ -245,3 +245,11 @@ From stored lines only: 73% are small losses (CPL below 150, mostly inaccuracies
 - **W8 Advantage conversion and turning point** (stored evals only). 53 of 66 games reached +3 or better at some point for the owner; 45 were won and 8 were not. Mark per game the turning move (largest drop while ahead) and tag errors made when ahead. This is the cheapest high-value lesson in the data.
 - **W9 Context damping.** Tag each error with its position context (`ahead`, `equal`, `behind`, `decided`). Errors at >= +6 or <= -6 should not weigh like errors in equal positions. Needed by 03 for fair ranking.
 - **W10 Replace jargon with causes in the UI text** only after W0/W1 are measured; avoid new wording on unconfirmed labels.
+
+## 12. Missed tactics implemented (2026-12-20)
+
+W2 is done in an engine-free form. `src/analysis/MissedTactics.ts` replays the engine's stored best line from `fenBefore` and reports a tactic a ~700 player could find: a mate within three moves, a capture of a piece that cannot be recaptured, a fork that wins material, or a forced material win of three pawns or more. Simple recaptures are ignored, a capture that promotes is not called a fork, and a tactic found earlier in the same combination is not counted again.
+
+- **Coaching:** when a move is more than 100 cp worse than the best move and the best line starts a tactic, `coaching.missedTactic` is stored and its reason (`missed_mate`, `missed_free_piece`, `missed_fork`, `missed_material`) becomes the headline reason and the move a bad move. The viewer shows "Missed: mate in 1. Best was Rd7#." in the coaching panel.
+- **Stored games:** `settings.coachingVersion` (2) marks coaching that carries `missedTactic`. Older games are upgraded in memory when read (`upgradeRecord`, coaching stage) with no engine and no change to `analysisVersion`; `npm run analyses:migrate -- --write` persists it, backing up to `.backup-v2-coaching1` and never overwriting an existing backup.
+- **Measured on the owner's 66 games:** 216 tactic chances; found 145 (67%), missed 41 (19%): 25 forced material wins, 9 free pieces, 4 forks, 3 mates. Not yet done: pins and skewers as missed tactics, and a precision study of the detector against a deeper engine run.
