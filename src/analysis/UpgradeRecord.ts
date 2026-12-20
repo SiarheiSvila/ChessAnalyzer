@@ -1,4 +1,5 @@
 import type { PersistedAnalysisRecord } from '../storage/AnalysisResultStore';
+import { CoachingClassifier } from './CoachingClassifier';
 import { detectGamePhase, summarizePhaseAccuracy } from './GamePhase';
 import { rescoreMoves } from './Rescore';
 import { CURRENT_ANALYSIS_VERSION, currentScoringSettings } from './dto/schema';
@@ -22,6 +23,8 @@ export function upgradeRecord(record: PersistedAnalysisRecord, now: () => string
     gamePhase: move.gamePhase ?? detectGamePhase(move.fenBefore, move.ply),
   }));
   const rescored = rescoreMoves(withPhases, record.analysisVersion);
+  const classifier = new CoachingClassifier();
+  rescored.moves = rescored.moves.map((move) => (move.coaching ? { ...move, coaching: classifier.recoach(move) } : move));
 
   return {
     ...record,

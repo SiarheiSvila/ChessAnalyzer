@@ -41,7 +41,7 @@ describe('CoachingClassifier reason classification', () => {
     };
   }
 
-  it('classifies loses_to_mate when mate score is positive and scoreGap is large', () => {
+  it('classifies loses_to_mate when the mover is mated and the best move was not', () => {
     const move = createMoveFixture(999, { kind: 'mate', value: -3 });
     const explanation = classifier.classifyMove(move, [], []);
 
@@ -51,7 +51,7 @@ describe('CoachingClassifier reason classification', () => {
     assert.equal(explanation.primaryReason, 'Loses to mate');
   });
 
-  it('classifies wins_mate when mate score is negative and scoreGap is large', () => {
+  it('classifies wins_mate when the mover has the mate', () => {
     const move = createMoveFixture(-999, { kind: 'mate', value: 5 });
     const explanation = classifier.classifyMove(move, [], []);
 
@@ -185,5 +185,54 @@ describe('CoachingClassifier reason classification', () => {
 
     assert.ok(explanation);
     assert.equal(explanation.scoreGapCp, 150);
+  });
+
+  it('does not call a slower mate for the mover "loses to mate"', () => {
+    const move = createMoveFixture(0, { kind: 'mate', value: 18 });
+    move.evalBestAfter = { kind: 'mate', value: 10 };
+    const explanation = classifier.classifyMove(move, [], [])!;
+
+    assert.equal(explanation.type, 'good_move');
+    assert.deepEqual(explanation.reasonCodes, ['wins_mate']);
+  });
+
+  it('reports already_lost when the best move was mated as well', () => {
+    const move = createMoveFixture(0, { kind: 'mate', value: -2 });
+    move.evalBestAfter = { kind: 'mate', value: -6 };
+    const explanation = classifier.classifyMove(move, [], [])!;
+
+    assert.equal(explanation.type, 'neutral_move');
+    assert.deepEqual(explanation.reasonCodes, ['already_lost']);
+    assert.equal(explanation.primaryReason, 'Already lost');
+  });
+
+  it('recoach fixes a stored wrong mate label and keeps lines and theme', () => {
+    const move = createMoveFixture(0, { kind: 'mate', value: 18 });
+    move.evalBestAfter = { kind: 'mate', value: 10 };
+    move.coaching = {
+      type: 'bad_move',
+      primaryReason: 'Loses to mate',
+      reasonCodes: ['loses_to_mate'],
+      scoreGapCp: 8,
+      bestLine: ['e2e4'],
+      playedLine: ['d2d4'],
+      sequenceLength: 1,
+      mateInMoves: 18,
+      tacticalTheme: { theme: 'fork', attackedPiece: 'queen' },
+    };
+
+    const fixed = classifier.recoach(move)!;
+    assert.equal(fixed.type, 'good_move');
+    assert.deepEqual(fixed.reasonCodes, ['wins_mate']);
+    assert.deepEqual(fixed.bestLine, ['e2e4']);
+    assert.deepEqual(fixed.tacticalTheme, { theme: 'fork', attackedPiece: 'queen' });
+  });
+
+  it('treats mate 0 after the move as delivering checkmate', () => {
+    const move = createMoveFixture(0, { kind: 'mate', value: 0 });
+    move.evalBestAfter = { kind: 'mate', value: 0 };
+    const explanation = classifier.classifyMove(move, [], [])!;
+
+    assert.deepEqual(explanation.reasonCodes, ['wins_mate']);
   });
 });

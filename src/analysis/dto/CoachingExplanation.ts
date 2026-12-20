@@ -13,6 +13,7 @@ export type CoachingReasonCode =
   | 'hangs_piece'
   | 'allows_checkmate'
   | 'weakens_position'
+  | 'already_lost'
   // Good move scenarios
   | 'wins_mate'
   | 'wins_piece'

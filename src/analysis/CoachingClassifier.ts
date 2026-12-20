@@ -20,7 +20,7 @@ export class CoachingClassifier {
     const scoreGapCp = this.computeScoreGap(move.evalBestAfter, move.evalAfter);
     const mateInMoves = this.extractMateInMoves(move.evalAfter);
     const tacticalTheme = this.detectTacticalTheme(move);
-    const { type, reasonCodes } = this.classifyType(scoreGapCp, mateInMoves, tacticalTheme?.theme);
+    const { type, reasonCodes } = this.classifyType(scoreGapCp, mateInMoves, tacticalTheme?.theme, move.evalAfter, move.evalBestAfter);
 
     const primaryReason = this.generatePrimaryReason(type, reasonCodes, scoreGapCp, mateInMoves);
 
@@ -34,6 +34,30 @@ export class CoachingClassifier {
       sequenceLength: Math.max(bestLine.length, playedLine.length),
       mateInMoves,
       tacticalTheme,
+    };
+  }
+
+  /**
+   * Re-derive type, reasons and score gap for an already-coached move from its stored evals, keeping the stored
+   * lines and tactical theme. Needs no engine, so saved analyses can be corrected offline.
+   */
+  public recoach(move: AnalyzedMove): CoachingExplanation | undefined {
+    const existing = move.coaching;
+    if (!existing) {
+      return undefined;
+    }
+
+    const scoreGapCp = this.computeScoreGap(move.evalBestAfter, move.evalAfter);
+    const mateInMoves = this.extractMateInMoves(move.evalAfter);
+    const { type, reasonCodes } = this.classifyType(scoreGapCp, mateInMoves, existing.tacticalTheme?.theme, move.evalAfter, move.evalBestAfter);
+
+    return {
+      ...existing,
+      type,
+      reasonCodes,
+      scoreGapCp,
+      mateInMoves,
+      primaryReason: this.generatePrimaryReason(type, reasonCodes, scoreGapCp, mateInMoves),
     };
   }
 
@@ -307,24 +331,24 @@ export class CoachingClassifier {
    */
   private classifyType(
     scoreGapCp: number,
-    mateInMoves?: number,
-    tacticalTheme?: TacticalThemeType,
+    mateInMoves: number | undefined,
+    tacticalTheme: TacticalThemeType | undefined,
+    evalAfter: UciScore,
+    evalBestAfter: UciScore,
   ): { type: CoachingMoveType; reasonCodes: CoachingReasonCode[] } {
-    // STAGE 1: Mate scenarios (highest priority)
+    // STAGE 1: Mate scenarios (highest priority). evalAfter is from the mover's view: the sign decides who mates.
     if (mateInMoves !== undefined) {
-      if (scoreGapCp > 0) {
-        // We're worse => opponent has mate
-        return {
-          type: 'bad_move',
-          reasonCodes: ['loses_to_mate'],
-        };
-      } else {
-        // We're better => we have mate
-        return {
-          type: 'good_move',
-          reasonCodes: ['wins_mate'],
-        };
+      // mate 0 after the move means the mover just delivered checkmate.
+      if (evalAfter.value >= 0) {
+        return { type: 'good_move', reasonCodes: ['wins_mate'] };
       }
+
+      // The mover gets mated. If the best move would have been mated too, the position was already lost.
+      if (evalBestAfter.kind === 'mate' && evalBestAfter.value < 0) {
+        return { type: 'neutral_move', reasonCodes: ['already_lost'] };
+      }
+
+      return { type: 'bad_move', reasonCodes: ['loses_to_mate'] };
     }
 
     // STAGE 2: Tactical themes refine reason codes for bad moves
@@ -447,6 +471,7 @@ export class CoachingClassifier {
       hangs_piece: 'Hangs a piece',
       allows_checkmate: 'Allows checkmate',
       weakens_position: 'Weakens the position',
+      already_lost: 'Already lost',
 
       // Good moves
       wins_mate: 'Wins a mate',
