@@ -109,6 +109,7 @@ When `enableCoaching: true`:
 | `PORT` | No | `3000` | HTTP server port |
 | `ANALYSIS_STORAGE_DIR` | No | `storage/local/analyses` | Analysis storage directory |
 | `ADMIN_PLAYER_NAME` | No | `''` | Player name for admin board orientation |
+| `PLAYER_NAMES` | No | `''` | Comma-separated aliases that identify "you" (case-insensitive); combined with `ADMIN_PLAYER_NAME`. A game where neither or both sides match is treated as unidentified |
 
 ---
 

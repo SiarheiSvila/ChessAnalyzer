@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 
 import type { RawAnalysisResult } from '../../analysis/dto/AnalysisResult';
+import { configuredPlayerNames, gameNames, inferMostFrequentPlayer, resolvePlayerSide } from '../../analysis/PlayerIdentity';
 import type { AnalysisJobManager } from '../../jobs/AnalysisJobManager';
 import { AppError } from '../../shared/errors/AppError';
 import type { AnalysisResultStore } from '../../storage/AnalysisResultStore';
@@ -39,6 +40,8 @@ interface AdminGameListItem {
   moves: number;
   date: string;
   sortDate: string;
+  /** False when no configured player name matched exactly one side; the list then shows the White side as "me". */
+  identified: boolean;
   myAccuracy: number | null;
   opponentAccuracy: number | null;
   myEstimatedElo: number | null;
@@ -136,36 +139,16 @@ function toOutcome(result: string | undefined, myColor: 'white' | 'black'): 'Win
   return 'Unknown';
 }
 
-function resolveViewerPreference(result: RawAnalysisResult, configuredPlayer: string): AnalysisViewerPreference | undefined {
-  const effectivePlayer = configuredPlayer.trim();
-  if (effectivePlayer.length === 0) {
+function resolveViewerPreference(result: RawAnalysisResult, playerNames: string[]): AnalysisViewerPreference | undefined {
+  const resolution = resolvePlayerSide(result.game, playerNames);
+  if (resolution.side === 'unknown') {
     return undefined;
   }
 
-  const headers = result.game.headers;
-  const whiteName = normalizeName(headers.White ?? result.game.white);
-  const blackName = normalizeName(headers.Black ?? result.game.black);
-  const normalizedPlayer = effectivePlayer.toLowerCase();
-  const matchesWhite = whiteName.toLowerCase() === normalizedPlayer;
-  const matchesBlack = blackName.toLowerCase() === normalizedPlayer;
-
-  if (matchesBlack && !matchesWhite) {
-    return {
-      playerName: blackName,
-      playerColor: 'black',
-      boardFlipped: true,
-    };
-  }
-
-  if (matchesWhite) {
-    return {
-      playerName: whiteName,
-      playerColor: 'white',
-      boardFlipped: false,
-    };
-  }
-
-  return undefined;
+  const names = gameNames(result.game);
+  return resolution.side === 'black'
+    ? { playerName: normalizeName(names.black), playerColor: 'black', boardFlipped: true }
+    : { playerName: normalizeName(names.white), playerColor: 'white', boardFlipped: false };
 }
 
 export class AnalyzeController {
@@ -328,7 +311,7 @@ export class AnalyzeController {
           return;
         }
 
-        const viewer = resolveViewerPreference(persisted.result, (process.env.ADMIN_PLAYER_NAME ?? '').trim());
+        const viewer = resolveViewerPreference(persisted.result, configuredPlayerNames());
         response.status(200).json({
           jobId: persisted.jobId,
           state: 'completed',
@@ -371,7 +354,7 @@ export class AnalyzeController {
       jobId: record.jobId,
       state: record.state,
       result: record.result,
-      viewer: resolveViewerPreference(record.result, (process.env.ADMIN_PLAYER_NAME ?? '').trim()),
+      viewer: resolveViewerPreference(record.result, configuredPlayerNames()),
     });
   };
 
@@ -400,7 +383,7 @@ export class AnalyzeController {
         return;
       }
 
-      const viewer = resolveViewerPreference(persisted.result, (process.env.ADMIN_PLAYER_NAME ?? '').trim());
+      const viewer = resolveViewerPreference(persisted.result, configuredPlayerNames());
       response.status(200).json({
         jobId: persisted.jobId,
         state: 'completed',
@@ -424,40 +407,15 @@ export class AnalyzeController {
       return;
     }
 
-    const configuredPlayer = typeof request.query.player === 'string' && request.query.player.trim().length > 0
-      ? request.query.player.trim()
-      : (process.env.ADMIN_PLAYER_NAME ?? '').trim();
+    const queryPlayer = typeof request.query.player === 'string' ? request.query.player : undefined;
+    const configuredNames = configuredPlayerNames(queryPlayer);
 
     try {
       const records = await this.analysisResultStore.listAll();
-      const inferredPlayer = (() => {
-        if (configuredPlayer.length > 0) {
-          return configuredPlayer;
-        }
+      const playerNames = configuredNames.length > 0
+        ? configuredNames
+        : inferMostFrequentPlayer(records.map((record) => record.result.game));
 
-        const counts = new Map<string, number>();
-        for (const record of records) {
-          const headers = record.result.game.headers;
-          const whiteName = normalizeName(headers.White ?? record.result.game.white);
-          const blackName = normalizeName(headers.Black ?? record.result.game.black);
-
-          counts.set(whiteName, (counts.get(whiteName) ?? 0) + 1);
-          counts.set(blackName, (counts.get(blackName) ?? 0) + 1);
-        }
-
-        let bestName = '';
-        let bestCount = 0;
-        for (const [name, count] of counts.entries()) {
-          if (count > bestCount) {
-            bestName = name;
-            bestCount = count;
-          }
-        }
-
-        return bestName;
-      })();
-
-      const effectivePlayer = inferredPlayer.trim();
       const games: AdminGameListItem[] = records.map((record) => {
         const headers = record.result.game.headers;
         const whiteName = normalizeName(headers.White ?? record.result.game.white);
@@ -465,10 +423,8 @@ export class AnalyzeController {
         const whiteElo = normalizeElo(headers.WhiteElo);
         const blackElo = normalizeElo(headers.BlackElo);
 
-        const playerMatchesWhite = effectivePlayer.length > 0 && whiteName.toLowerCase() === effectivePlayer.toLowerCase();
-        const playerMatchesBlack = effectivePlayer.length > 0 && blackName.toLowerCase() === effectivePlayer.toLowerCase();
-
-        const myColor: 'white' | 'black' = playerMatchesBlack && !playerMatchesWhite ? 'black' : 'white';
+        const resolution = resolvePlayerSide(record.result.game, playerNames);
+        const myColor: 'white' | 'black' = resolution.side === 'black' ? 'black' : 'white';
         const sortDate = parseDateToIso(headers.Date, record.completedAt);
 
         return {
@@ -483,6 +439,7 @@ export class AnalyzeController {
           moves: Math.ceil(record.result.moves.length / 2),
           date: headers.Date ?? sortDate.slice(0, 10),
           sortDate,
+          identified: resolution.side !== 'unknown',
           myAccuracy: myColor === 'white'
             ? (record.result.summary?.accuracyWhite ?? null)
             : (record.result.summary?.accuracyBlack ?? null),
