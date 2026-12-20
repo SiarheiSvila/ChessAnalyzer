@@ -10,6 +10,9 @@ A Stockfish-powered chess game analyzer that evaluates every move from PGN, labe
 ### Admin Page
 ![Admin Page](docs/admin.png)
 
+### Insights
+![Insights](docs/insights.png)
+
 ![Build](https://img.shields.io/badge/build-passing-brightgreen)
 ![Version](https://img.shields.io/badge/version-0.1.0-blue)
 ![License](https://img.shields.io/badge/license-NO%20LICENSE-lightgrey)
@@ -242,6 +245,7 @@ Persisted files are stored at:
 - `/` main analysis page for PGN input and starting new analysis jobs.
 - `/analysis/:jobId` analysis viewer page for a saved game.
 - `/admin` admin page with all persisted games.
+- `/insights` patterns in your own moves across all analyzed games, with a recent-vs-earlier comparison.
 
 Analysis flow:
 1. Paste PGN on `/` and click **Analyze**.
