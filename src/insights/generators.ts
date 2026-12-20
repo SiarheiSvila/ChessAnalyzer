@@ -9,8 +9,28 @@ import {
   EARLY_ERROR_MIN_GAMES,
   EARLY_ERROR_MIN_SHARE,
   EARLY_ERROR_PLY,
+  DECISIVE_TO_CP,
+  LOSS_MIN_IN_PHASE,
+  LOSS_MIN_LOSSES,
+  LOSS_MIN_SHARE,
   MAX_EXAMPLES,
   MIN_PHASE_GAMES,
+  MISSED_EMERGING_MISSED,
+  MISSED_MATE_MIN,
+  MISSED_MATE_MIN_GAMES,
+  MISSED_MIN_GAMES,
+  MISSED_MIN_MISSED,
+  MISSED_MIN_OPPORTUNITIES,
+  MISSED_RELEASE_RATE,
+  MISSED_TRIGGER_RATE,
+  PIECE_EMERGING_ERRORS,
+  PIECE_MIN_ERRORS,
+  PIECE_MIN_GAMES,
+  PIECE_MIN_MOVES,
+  PIECE_WEAKNESS_RATIO,
+  RECENT_MIN_LOSSES,
+  RECENT_MIN_OPPORTUNITIES,
+  RECENT_MIN_PIECE_MOVES,
   MIN_PHASE_MOVES,
   PHASE_WEAKNESS_RATIO,
   RECENT_MIN_AHEAD_GAMES,
@@ -60,6 +80,7 @@ function example(item: Located): InsightExample {
     fenBefore: item.move.fenBefore,
     opponent: item.game.opponent,
     date: item.game.date,
+    bestSan: item.move.bestSan,
   };
 }
 
@@ -126,7 +147,7 @@ export function evaluatePhases(games: PlayerGameFacts[], mode: EvalMode): Patter
   return stats.map((stat) => {
     const others = stats.filter((other) => other !== stat);
     const otherRate = per100(others.reduce((sum, o) => sum + o.items.length, 0), others.reduce((sum, o) => sum + o.moves, 0));
-    const triggered = enough && otherRate > 0 && stat.rate >= otherRate * PHASE_WEAKNESS_RATIO;
+    const triggered = enough && stat.rate > 0 && stat.rate >= otherRate * PHASE_WEAKNESS_RATIO;
     const evaluation: PatternEval = {
       id: `phase:${stat.phase}`,
       direction: 'lower_is_better',
@@ -345,6 +366,214 @@ export function evaluateTactics(games: PlayerGameFacts[], mode: EvalMode): Patte
   });
 }
 
+function tacticNote(opportunity: NonNullable<OwnMove['opportunity']>): string {
+  switch (opportunity.kind) {
+    case 'mate': return `mate in ${opportunity.mateIn ?? 1}`;
+    case 'free_piece': return `a free ${PIECE_NAME[opportunity.target ?? ''] ?? 'piece'}`;
+    case 'fork': return `a fork${opportunity.target === 'k' ? ' with check' : ''} winning ${opportunity.gain} pawns of material`;
+    default: return `a forced win of ${opportunity.gain} pawns of material`;
+  }
+}
+
+const PIECE_NAME: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+
+export function evaluateMissedTactics(games: PlayerGameFacts[], mode: EvalMode): PatternEval[] {
+  const moves = ownMoveCount(games);
+  const chances: Located[] = games.flatMap((game) => game.moves.filter((move) => move.opportunity).map((move) => ({ game, move })));
+  const missed = chances.filter((item) => item.move.opportunity?.outcome === 'missed');
+  const found = chances.filter((item) => item.move.opportunity?.outcome === 'found');
+  const missedGames = new Set(missed.map((item) => item.game.jobId)).size;
+  const missRate = chances.length === 0 ? 0 : missed.length / chances.length;
+  const examples = (items: Located[]): InsightExample[] => topExamples(items).map((example, index) => ({
+    ...example,
+    note: `Missed ${tacticNote(topItems(items)[index].move.opportunity as NonNullable<OwnMove['opportunity']>)}`,
+  }));
+  const topItems = (items: Located[]): Located[] =>
+    [...items].sort((a, b) => b.move.cpl - a.move.cpl || b.game.date.localeCompare(a.game.date)).slice(0, MAX_EXAMPLES);
+
+  const enough = mode === 'strict'
+    ? chances.length >= MISSED_MIN_OPPORTUNITIES && missed.length >= MISSED_MIN_MISSED && missedGames >= MISSED_MIN_GAMES
+    : chances.length >= RECENT_MIN_OPPORTUNITIES;
+  const triggered = mode === 'strict' ? enough && missRate >= MISSED_TRIGGER_RATE : chances.length >= RECENT_MIN_OPPORTUNITIES && missRate >= MISSED_TRIGGER_RATE;
+  const any: PatternEval = {
+    id: 'missed:tactics',
+    direction: 'lower_is_better',
+    metric: chances.length > 0 ? Math.round(missRate * 100) : null,
+    evidence: chances.length,
+    minEvidence: RECENT_MIN_OPPORTUNITIES,
+    triggered,
+    released: chances.length >= RECENT_MIN_OPPORTUNITIES && missRate <= MISSED_RELEASE_RATE,
+    emerging: mode === 'recent' && triggered && missed.length >= MISSED_EMERGING_MISSED,
+  };
+
+  if (triggered && (mode === 'strict' || any.emerging)) {
+    const kinds = new Map<string, number>();
+    missed.forEach((item) => kinds.set(item.move.opportunity?.kind ?? '', (kinds.get(item.move.opportunity?.kind ?? '') ?? 0) + 1));
+    const kindText: Record<string, string> = { mate: 'mates', fork: 'forks', free_piece: 'free pieces', material: 'forced material wins' };
+    const breakdown = [...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([kind, count]) => `${count} ${kindText[kind] ?? kind}`).join(', ');
+    const confidence = confidenceFor(missed.length, missedGames);
+    any.insight = {
+      id: any.id,
+      kind: 'missed_tactic',
+      title: 'You miss tactics that were on the board',
+      summary: `The engine's best move started a tactic ${chances.length} times; you found it ${found.length} times (${Math.round((100 * found.length) / chances.length)}%) and missed it ${missed.length} times (${Math.round(missRate * 100)}%): ${breakdown}.`,
+      metric: { name: 'tactics missed, share of chances', value: Math.round(missRate * 100), unit: 'percent' },
+      sample: { games: missedGames, moves, occurrences: missed.length },
+      confidence,
+      score: score(sumCpl(missed), games, confidence),
+      examples: examples(missed),
+      advice: 'Before each move ask: can I give a check, take something, or attack two things at once? Look for loose pieces and forcing moves first.',
+    };
+  }
+
+  const missedMates = missed.filter((item) => item.move.opportunity?.kind === 'mate');
+  const mateGames = new Set(missedMates.map((item) => item.game.jobId)).size;
+  const mateRate = per100(missedMates.length, moves);
+  const mateTriggered = mode === 'strict'
+    ? missedMates.length >= MISSED_MATE_MIN && mateGames >= MISSED_MATE_MIN_GAMES
+    : missedMates.length >= 1;
+  const mate: PatternEval = {
+    id: 'missed:mate',
+    direction: 'lower_is_better',
+    metric: moves > 0 ? mateRate : null,
+    evidence: moves,
+    minEvidence: RECENT_MIN_OWN_MOVES,
+    triggered: mateTriggered,
+    released: !mateTriggered,
+    emerging: mode === 'recent' && missedMates.length >= 2,
+  };
+
+  if (mateTriggered && (mode === 'strict' || mate.emerging)) {
+    const confidence = confidenceFor(missedMates.length, mateGames);
+    mate.insight = {
+      id: mate.id,
+      kind: 'missed_tactic',
+      title: 'You overlook checkmates',
+      summary: `You missed a forced mate ${missedMates.length} time${missedMates.length === 1 ? '' : 's'}, in ${mateGames} games (mate in three or fewer).`,
+      metric: { name: 'missed mates per 100 moves', value: mateRate, unit: 'per100' },
+      sample: { games: mateGames, moves, occurrences: missedMates.length },
+      confidence,
+      score: score(sumCpl(missedMates), games, confidence),
+      examples: examples(missedMates),
+      advice: 'When the opponent king is short of squares, list every check first; a check is often the start of a mate.',
+    };
+  }
+
+  return [any, mate];
+}
+
+const PIECE_TEXT: Record<string, { name: string; advice: string }> = {
+  K: { name: 'king', advice: 'Keep the king sheltered and avoid walking it into open lines.' },
+  Q: { name: 'queen', advice: 'Do not bring the queen out early, and check that it cannot be attacked by a smaller piece after you move it.' },
+  R: { name: 'rook', advice: 'Keep rooks connected and on open files; make sure they stay protected.' },
+  B: { name: 'bishop', advice: 'Before moving a bishop, check that it stays protected and cannot be hit by a pawn or knight.' },
+  N: { name: 'knight', advice: 'Knights are easy to trap or fork; check the squares they jump to for attackers.' },
+  P: { name: 'pawn', advice: 'Each pawn move leaves squares behind it weak; check what it no longer protects.' },
+};
+
+export function evaluatePieces(games: PlayerGameFacts[], mode: EvalMode): PatternEval[] {
+  const letters = ['K', 'Q', 'R', 'B', 'N', 'P'] as const;
+  const stats = letters.map((letter) => {
+    const items: Located[] = [];
+    let moves = 0;
+    for (const game of games) {
+      for (const move of game.moves) {
+        if (move.piece !== letter) continue;
+        moves += 1;
+        if (move.isError) items.push({ game, move });
+      }
+    }
+    return { letter, items, moves, games: new Set(items.map((item) => item.game.jobId)).size, rate: per100(items.length, moves) };
+  });
+
+  return stats.map((stat) => {
+    const others = stats.filter((other) => other !== stat);
+    const otherRate = per100(others.reduce((sum, o) => sum + o.items.length, 0), others.reduce((sum, o) => sum + o.moves, 0));
+    const otherMoves = others.reduce((sum, o) => sum + o.moves, 0);
+    const enough = mode === 'strict'
+      ? stat.moves >= PIECE_MIN_MOVES && otherMoves >= PIECE_MIN_MOVES && stat.items.length >= PIECE_MIN_ERRORS && stat.games >= PIECE_MIN_GAMES
+      : stat.moves >= RECENT_MIN_PIECE_MOVES && otherMoves >= RECENT_MIN_PIECE_MOVES;
+    const triggered = enough && stat.rate > 0 && stat.rate >= otherRate * PIECE_WEAKNESS_RATIO;
+    const evaluation: PatternEval = {
+      id: `piece:${stat.letter}`,
+      direction: 'lower_is_better',
+      metric: stat.moves > 0 ? stat.rate : null,
+      evidence: stat.moves,
+      minEvidence: RECENT_MIN_PIECE_MOVES,
+      triggered,
+      released: enough && stat.rate < otherRate,
+      emerging: triggered && (mode === 'strict' || stat.items.length >= PIECE_EMERGING_ERRORS),
+    };
+
+    if (triggered && evaluation.emerging) {
+      const text = PIECE_TEXT[stat.letter];
+      const confidence = confidenceFor(stat.items.length, stat.games);
+      evaluation.insight = {
+        id: evaluation.id,
+        kind: 'piece_errors',
+        title: `Your ${text.name} moves go wrong most often`,
+        summary: `${stat.rate} errors per 100 ${text.name} moves (${stat.items.length} in ${stat.moves} moves), against ${otherRate} for your other pieces.`,
+        metric: { name: `errors per 100 ${text.name} moves`, value: stat.rate, unit: 'per100', baseline: otherRate },
+        sample: { games: stat.games, moves: stat.moves, occurrences: stat.items.length },
+        confidence,
+        score: score(sumCpl(stat.items), games, confidence),
+        examples: topExamples(stat.items),
+        advice: text.advice,
+      };
+    }
+
+    return evaluation;
+  });
+}
+
+export function evaluateLosses(games: PlayerGameFacts[], mode: EvalMode): PatternEval[] {
+  const lost = games.filter((game) => game.outcome === 'loss');
+  const decided = lost.filter((game) => game.decisive);
+  const phases: GamePhase[] = ['opening', 'middlegame', 'endgame'];
+
+  return phases.map((phase) => {
+    const inPhase = decided.filter((game) => game.decisive?.phase === phase);
+    const share = lost.length === 0 ? 0 : inPhase.length / lost.length;
+    const enough = mode === 'strict' ? lost.length >= LOSS_MIN_LOSSES && inPhase.length >= LOSS_MIN_IN_PHASE : lost.length >= RECENT_MIN_LOSSES;
+    const triggered = enough && share >= LOSS_MIN_SHARE && inPhase.length >= (mode === 'strict' ? LOSS_MIN_IN_PHASE : 1);
+    const evaluation: PatternEval = {
+      id: `loss:${phase}`,
+      direction: 'lower_is_better',
+      metric: lost.length > 0 ? Math.round(share * 100) : null,
+      evidence: lost.length,
+      minEvidence: RECENT_MIN_LOSSES,
+      triggered,
+      released: enough && share <= LOSS_MIN_SHARE / 2,
+      emerging: mode === 'recent' && triggered && inPhase.length >= 2,
+    };
+
+    if (triggered && (mode === 'strict' || evaluation.emerging)) {
+      const confidence = confidenceFor(inPhase.length, inPhase.length);
+      const items: Located[] = inPhase.flatMap((game) => {
+        const move = game.moves.find((candidate) => candidate.ply === game.decisive?.ply);
+        return move ? [{ game, move }] : [];
+      });
+      const label = `${phase[0].toUpperCase()}${phase.slice(1)}`;
+      evaluation.insight = {
+        id: evaluation.id,
+        kind: 'loss_pattern',
+        title: `Your losses are decided in the ${phase}`,
+        summary: `${inPhase.length} of your ${lost.length} losses (${Math.round(share * 100)}%) turned from level to clearly lost (worse than ${DECISIVE_TO_CP / -100} pawns) during the ${phase}. ${label} mistakes cost you the most games.`,
+        metric: { name: `losses decided in the ${phase}`, value: Math.round(share * 100), unit: 'percent' },
+        sample: { games: inPhase.length, moves: ownMoveCount(inPhase), occurrences: inPhase.length },
+        confidence,
+        score: score(sumCpl(items), games, confidence),
+        examples: topExamples(items),
+        advice: phase === 'opening'
+          ? 'Play solid, familiar openings and check for tactics on every move until your pieces are developed.'
+          : 'In the middlegame, before each move list the opponent’s checks, captures and threats.',
+      };
+    }
+
+    return evaluation;
+  });
+}
+
 export function evaluateAll(games: PlayerGameFacts[], mode: EvalMode): PatternEval[] {
   return [
     ...evaluatePhases(games, mode),
@@ -352,5 +581,8 @@ export function evaluateAll(games: PlayerGameFacts[], mode: EvalMode): PatternEv
     evaluateConversion(games, mode),
     evaluateErrorsWhenAhead(games, mode),
     ...evaluateTactics(games, mode),
+    ...evaluateMissedTactics(games, mode),
+    ...evaluatePieces(games, mode),
+    ...evaluateLosses(games, mode),
   ];
 }

@@ -144,7 +144,7 @@
         h('summary', null, `Examples (${insight.examples.length})`),
         h('ul', null, insight.examples.map((example) => h('li', null,
           h('a', { href: H.exampleHref(example) }, H.moveLabel(example)),
-          ` — ${example.label} against ${example.opponent}, ${H.dateLabel(example.date)}`,
+          ` — ${H.exampleDetail(example)}`,
         ))),
       ),
       compact || !insight.advice ? null : h('p', { class: 'ins-advice' }, `What to try: ${insight.advice}`),
@@ -218,6 +218,51 @@
       : [h('p', { class: 'ins-hint' }, w.progressAvailable ? 'Nothing has recovered yet.' : '')]));
   }
 
+  function breakdowns(report) {
+    const groups = [
+      ['By opponent strength', report.breakdowns.opponentStrength],
+      ['Bots and people', report.breakdowns.opponentType],
+      ['By colour', report.breakdowns.color],
+    ];
+
+    $('breakdowns').replaceChildren(...groups.map(([title, rows]) => h('div', null,
+      h('h3', null, title),
+      h('div', { class: 'ins-table-scroll' }, h('table', { class: 'ins-table' },
+        h('thead', null, h('tr', null, ['', 'Games', 'Win rate', 'Accuracy', 'Errors per 100'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, rows.map((row) => h('tr', null,
+          h('td', null, row.label),
+          h('td', null, `${row.games} (${row.wins}W ${row.losses}L ${row.draws}D)`),
+          h('td', null, `${row.winRate}%`),
+          h('td', null, `${row.accuracy}%`),
+          h('td', null, String(row.errorsPer100Moves)),
+        ))),
+      )),
+    )));
+  }
+
+  function gamesTable(report) {
+    const phaseText = (decisive) => (decisive ? `${decisive.phase || 'game'}, ${H.moveLabel(decisive)}` : '');
+    const table = h('table', { class: 'ins-table ins-games-table' },
+      h('thead', null, h('tr', null,
+        ['Date', 'Opponent', 'Colour', 'Result', 'Accuracy', 'Errors per 100', 'Worst move', 'Decided at', 'Tactics found / missed']
+          .map((title) => h('th', { scope: 'col' }, title)))),
+      h('tbody', null, report.games.map((game) => h('tr', { class: game.recent ? 'is-recent' : '' },
+        h('td', null, h('a', { href: `/analysis/${game.jobId}` }, H.dateLabel(game.date))),
+        h('td', null, game.opponent, game.opponentElo ? h('span', { class: 'ins-sub-line' }, `${game.opponentElo}${game.opponentType === 'bot' ? ' · bot' : ''}`) : null),
+        h('td', null, game.color === 'white' ? 'White' : 'Black'),
+        h('td', null, H.outcomeLabel(game.outcome)),
+        h('td', null, `${game.accuracy}%`),
+        h('td', null, String(game.errorsPer100Moves)),
+        h('td', null, game.worst
+          ? [h('a', { href: H.exampleHref({ jobId: game.jobId, ply: game.worst.ply }) }, H.moveLabel(game.worst)), h('span', { class: 'ins-sub-line' }, `lost ${game.worst.cpl} cp${game.worst.bestSan ? `, best ${game.worst.bestSan}` : ''}`)]
+          : '–'),
+        h('td', null, game.decisive ? h('a', { href: H.exampleHref({ jobId: game.jobId, ply: game.decisive.ply }) }, phaseText(game.decisive)) : ''),
+        h('td', null, `${game.tacticsFound} / ${game.tacticsMissed}`),
+      ))),
+    );
+    $('gamesTable').replaceChildren(h('div', { class: 'ins-table-scroll ins-games-scroll' }, table));
+  }
+
   function render(report) {
     state.report = report;
     $('playerLine').textContent = playerLine(report);
@@ -232,6 +277,8 @@
     overall(report);
     recent(report);
     recovered(report);
+    breakdowns(report);
+    gamesTable(report);
     $('content').hidden = false;
   }
 

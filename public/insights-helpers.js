@@ -82,6 +82,13 @@
     return `${number}${example.ply % 2 === 1 ? '.' : '...'} ${example.san}`;
   }
 
+  /** The sentence that follows the move in an example, for example "Blunder against Bot, 19 Dec 2026 (best was Nf3) · Missed mate in 1". */
+  function exampleDetail(example) {
+    const best = example.bestSan ? ` (best was ${example.bestSan})` : '';
+    const note = example.note ? ` · ${example.note}` : '';
+    return `${example.label} against ${example.opponent}, ${dateLabel(example.date)}${best}${note}`;
+  }
+
   /** Every weakness in one list, so the recent-games section can show them side by side. */
   function patternRows(report) {
     const rows = [];
@@ -131,6 +138,7 @@
     niceScale,
     exampleHref,
     moveLabel,
+    exampleDetail,
     patternRows,
     dateLabel,
     outcomeLabel,

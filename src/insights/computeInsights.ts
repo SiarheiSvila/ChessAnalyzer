@@ -9,12 +9,49 @@ import {
   MIN_BASELINE_GAMES,
   MIN_GAMES_FOR_INSIGHTS,
   MIN_RECENT_GAMES,
+  OPPONENT_STRENGTH_GAP,
   PROGRESS_RELATIVE_CHANGE,
   TACTIC_MIN_EXPECTED_EVENTS,
 } from './thresholds';
-import type { Insight, InsightsReport, PerformanceSummary, PlayerGameFacts, Progress, SkipReason, TimelinePoint, WindowValue } from './types';
+import type {
+  BreakdownRow,
+  GameSummary,
+  Insight,
+  InsightsReport,
+  PerformanceSummary,
+  PlayerGameFacts,
+  Progress,
+  SkipReason,
+  TimelinePoint,
+  WindowValue,
+} from './types';
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
+
+const factsCache = new Map<string, PlayerGameFacts | SkipReason>();
+const FACTS_CACHE_LIMIT = 2000;
+
+/**
+ * Per-game facts only change when a game is re-analysed, migrated or the player names change, so they are cached by a key
+ * that covers all of those. Tactic detection replays every move, which is the expensive part of a request.
+ */
+function cachedFacts(record: PersistedAnalysisRecord, aliases: string[]): PlayerGameFacts | SkipReason {
+  const moves = record.result.moves;
+  const headers = record.result.game.headers ?? {};
+  const fingerprint = `${moves.length}:${moves.reduce((sum, move) => sum + move.cpl, 0)}:${record.result.settings.depth}:${headers.Date ?? ''}:${headers.EndDate ?? ''}:${record.result.game.result ?? headers.Result ?? ''}`;
+  const key = [record.jobId, record.completedAt, record.analysisVersion, record.reanalyzedAt ?? '', fingerprint, aliases.join(',')].join('|');
+  const hit = factsCache.get(key);
+  if (hit !== undefined) {
+    return hit;
+  }
+
+  const facts = extractGameFacts(record, aliases);
+  if (factsCache.size >= FACTS_CACHE_LIMIT) {
+    factsCache.clear();
+  }
+  factsCache.set(key, facts);
+  return facts;
+}
 
 export function summarize(games: PlayerGameFacts[]): PerformanceSummary {
   const moves = games.flatMap((game) => game.moves);
@@ -67,7 +104,7 @@ export function progressFor(
     return { ...base, status: 'not_enough_data', note: `Your last ${windowGames.recent} games have too little data on this to say. ${describe()}` };
   }
 
-  if (recent.released && insight.kind === 'tactic_vulnerability') {
+  if (recent.released && (insight.kind === 'tactic_vulnerability' || insight.id === 'missed:mate')) {
     const oldRate = base.baseline.value ?? insight.metric.value;
     const expected = (oldRate / 100) * recent.evidence;
     if (expected < TACTIC_MIN_EXPECTED_EVENTS) {
@@ -122,6 +159,77 @@ function timeline(games: PlayerGameFacts[], recentIds: Set<string>): TimelinePoi
   });
 }
 
+function breakdownRow(label: string, games: PlayerGameFacts[]): BreakdownRow {
+  const summary = summarize(games);
+  return {
+    label,
+    games: games.length,
+    wins: summary.wins,
+    losses: summary.losses,
+    draws: summary.draws,
+    winRate: games.length === 0 ? 0 : Math.round((100 * summary.wins) / games.length),
+    accuracy: summary.meanAccuracy,
+    errorsPer100Moves: summary.errorsPer100Moves,
+  };
+}
+
+function groupRows(games: PlayerGameFacts[], groups: Array<[string, (game: PlayerGameFacts) => boolean]>): BreakdownRow[] {
+  return groups
+    .map(([label, belongs]) => breakdownRow(label, games.filter(belongs)))
+    .filter((row) => row.games > 0);
+}
+
+export function breakdowns(games: PlayerGameFacts[]): InsightsReport['breakdowns'] {
+  const gap = (game: PlayerGameFacts): number | undefined =>
+    game.myElo !== undefined && game.opponentElo !== undefined ? game.opponentElo - game.myElo : undefined;
+
+  return {
+    opponentStrength: groupRows(games, [
+      [`Stronger (${OPPONENT_STRENGTH_GAP}+ above you)`, (game) => (gap(game) ?? 0) > OPPONENT_STRENGTH_GAP],
+      [`Similar (within ${OPPONENT_STRENGTH_GAP})`, (game) => gap(game) !== undefined && Math.abs(gap(game) as number) <= OPPONENT_STRENGTH_GAP],
+      [`Weaker (${OPPONENT_STRENGTH_GAP}+ below you)`, (game) => (gap(game) ?? 0) < -OPPONENT_STRENGTH_GAP],
+      ['Rating unknown', (game) => gap(game) === undefined],
+    ]),
+    opponentType: groupRows(games, [
+      ['Bots', (game) => game.opponentType === 'bot'],
+      ['People', (game) => game.opponentType === 'human'],
+      ['Unknown', (game) => game.opponentType === 'unknown'],
+    ]),
+    color: groupRows(games, [
+      ['As White', (game) => game.myColor === 'white'],
+      ['As Black', (game) => game.myColor === 'black'],
+    ]),
+  };
+}
+
+export function gameSummaries(games: PlayerGameFacts[], recentIds: Set<string>): GameSummary[] {
+  return games.map((game) => {
+    const errors = game.moves.filter((move) => move.isError);
+    const worst = [...errors].sort((a, b) => b.cpl - a.cpl || (b.evalBeforeCp - b.evalAfterCp) - (a.evalBeforeCp - a.evalAfterCp))[0];
+    const outcomes = game.moves.flatMap((move) => (move.opportunity ? [move.opportunity.outcome] : []));
+    const per100 = (count: number): number => round1((100 * count) / game.moves.length);
+
+    return {
+      jobId: game.jobId,
+      date: game.date,
+      opponent: game.opponent,
+      opponentElo: game.opponentElo,
+      opponentType: game.opponentType,
+      color: game.myColor,
+      outcome: game.outcome,
+      accuracy: game.accuracy,
+      errorsPer100Moves: per100(errors.length),
+      blundersPer100Moves: per100(game.moves.filter((move) => move.label === 'Blunder').length),
+      eco: game.eco,
+      worst: worst ? { ply: worst.ply, san: worst.san, bestSan: worst.bestSan, cpl: worst.cpl } : undefined,
+      decisive: game.decisive ? { ply: game.decisive.ply, san: game.decisive.san, phase: game.decisive.phase } : undefined,
+      tacticsMissed: outcomes.filter((outcome) => outcome === 'missed').length,
+      tacticsFound: outcomes.filter((outcome) => outcome === 'found').length,
+      recent: recentIds.has(game.jobId),
+    };
+  });
+}
+
 function clampRecent(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) {
     return DEFAULT_RECENT_GAMES;
@@ -147,7 +255,7 @@ export function computeInsights(
   const extracted: PlayerGameFacts[] = [];
   const skipped: Array<{ jobId: string; reason: SkipReason }> = [];
   for (const record of records) {
-    const facts = extractGameFacts(record, aliases);
+    const facts = cachedFacts(record, aliases);
     if (typeof facts === 'string') {
       skipped.push({ jobId: record.jobId, reason: facts });
     } else {
@@ -175,6 +283,8 @@ export function computeInsights(
     recovered: [],
     emerging: [],
     timeline: timeline(games, recentIds),
+    breakdowns: breakdowns(games),
+    games: gameSummaries(games, recentIds).reverse(),
   };
 
   if (games.length < MIN_GAMES_FOR_INSIGHTS) {

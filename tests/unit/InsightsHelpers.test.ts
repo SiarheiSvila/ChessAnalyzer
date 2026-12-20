@@ -39,6 +39,15 @@ describe('Insights page helpers', () => {
     assert.equal(helpers.moveLabel({ ply: 28, san: 'Nf6' }), '14... Nf6');
   });
 
+  it('describes an example with the engine move and the tactic note when present', () => {
+    const base = { label: 'Blunder', opponent: 'Bot', date: '2026-12-19' };
+    const plain = helpers.exampleDetail(base);
+    assert.match(plain, /^Blunder against Bot, /);
+    assert.doesNotMatch(plain, /best was/);
+    const full = helpers.exampleDetail({ ...base, bestSan: 'Rd7#', note: 'Missed mate in 1' });
+    assert.match(full, /\(best was Rd7#\) · Missed mate in 1$/);
+  });
+
   it('flattens every weakness into rows with the status and the three window values', () => {
     const insight = (id: string, status: string | null, overall: number, before: number | null, recent: number | null) => ({
       id,

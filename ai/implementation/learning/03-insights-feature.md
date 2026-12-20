@@ -307,3 +307,11 @@ Known limits: windows of 5 games are noisy by nature and are labelled as such in
 
 ### 13.1 Insights page (implemented 2026-12-20)
 `/insights` (linked from the admin page) shows: an overview table (overall, before, last N, with the change from before), a per-game timeline chart with a measure toggle (errors, blunders, accuracy; one axis, one measure at a time), overall insight cards with status badges, a last-N-games table with every weakness side by side, the weaknesses that are new in the recent window, and the recovered list. `?recent=` and `?metric=` are kept in the address so a view can be linked. Example links open the game at the move (`/analysis/:jobId?ply=N`, supported by the viewer). The chart has a crosshair tooltip, keyboard-focusable dots and a table view. Files: `public/insights.html|css|js`, `insights-chart.js`, `insights-helpers.js` (unit-tested).
+
+### 13.2 More insights (implemented 2026-12-20)
+- **Missed tactics** (`missed:tactics`, `missed:mate`): share of tactic chances missed, with the engine's move and the tactic named in each example.
+- **Piece that goes wrong** (`piece:*`): error rate per piece type against the other pieces pooled.
+- **Where losses are decided** (`loss:*`): the first own move that took a lost game from level to clearly lost, by phase.
+- **Breakdowns** (not weaknesses): results by opponent strength, bots versus people (the `Event` header decides, the name is only a fallback) and colour.
+- **Game table:** one line per game with worst move, decisive mistake and tactics found and missed.
+- Per-game facts are cached (the first request after a restart takes about 2.6 s for 66 games, later ones a few milliseconds); the key covers re-analysis, migration and player names.

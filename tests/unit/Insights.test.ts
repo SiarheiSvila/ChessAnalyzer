@@ -2,14 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from '../../src/analysis/dto/AnalysisResult';
-import { computeInsights } from '../../src/insights/computeInsights';
+import { breakdowns, computeInsights, gameSummaries } from '../../src/insights/computeInsights';
 import { extractGameFacts } from '../../src/insights/facts';
 import {
   confidenceFor,
   evaluateConversion,
   evaluateEarlyErrors,
   evaluateErrorsWhenAhead,
+  evaluateLosses,
+  evaluateMissedTactics,
   evaluatePhases,
+  evaluatePieces,
   evaluateTactics,
   positionContext,
 } from '../../src/insights/generators';
@@ -21,22 +24,25 @@ import type { PersistedAnalysisRecord } from '../../src/storage/AnalysisResultSt
 // White queen on d1 is left en prise: the line is black taking it for free, then a quiet reply.
 const CONFIRMING_LINE = { fen: '4k3/8/8/8/8/8/3q4/3QK3 b - - 0 1', line: ['d2d1'] };
 
-interface MoveSpec { phase: GamePhase; error?: boolean; before?: number; after?: number; cpl?: number }
+interface MoveSpec { phase: GamePhase; error?: boolean; before?: number; after?: number; cpl?: number; san?: string; fen?: string; bestLine?: string[] }
 
 function analyzedMove(ply: number, color: 'w' | 'b', spec: MoveSpec): AnalyzedMove {
   const error = spec.error ?? false;
   return {
-    ply, san: `m${ply}`, uciMove: 'a2a3', color, fenBefore: `fen${ply}`, fenAfter: `fen${ply + 1}`, bestMove: 'e2e4', pv: [],
+    ply, san: spec.san ?? `m${ply}`, uciMove: 'a2a3', color, fenBefore: spec.fen ?? `fen${ply}`, fenAfter: `fen${ply + 1}`, bestMove: spec.bestLine?.[0] ?? 'e2e4', pv: [],
     evalBefore: { kind: 'cp', value: spec.before ?? 0 },
     evalAfter: { kind: 'cp', value: spec.after ?? 0 },
     evalBestAfter: { kind: 'cp', value: 0 },
     cpl: spec.cpl ?? (error ? 200 : 5),
     label: error ? 'Mistake' : 'Best',
     gamePhase: spec.phase, isCritical: false, criticalReasons: [], evalSwingCp: 0,
+    coaching: spec.bestLine
+      ? { type: 'bad_move', primaryReason: 'x', reasonCodes: [], scoreGapCp: 0, bestLine: spec.bestLine, playedLine: [], sequenceLength: 1 }
+      : undefined,
   };
 }
 
-function record(id: string, options: { me?: 'w' | 'b'; result?: string; depth?: number; moves: MoveSpec[]; date?: string }): PersistedAnalysisRecord {
+function record(id: string, options: { me?: 'w' | 'b'; result?: string; depth?: number; moves: MoveSpec[]; date?: string; headers?: Record<string, string> }): PersistedAnalysisRecord {
   const me = options.me ?? 'w';
   const moves: AnalyzedMove[] = [];
   options.moves.forEach((spec, index) => {
@@ -46,7 +52,7 @@ function record(id: string, options: { me?: 'w' | 'b'; result?: string; depth?: 
   });
   const depth = options.depth ?? 10;
   const result = {
-    game: { white: me === 'w' ? 'Me' : 'Bot', black: me === 'w' ? 'Bot' : 'Me', result: options.result ?? '1-0', headers: { White: me === 'w' ? 'Me' : 'Bot', Black: me === 'w' ? 'Bot' : 'Me', Date: options.date ?? '2026.03.01' } },
+    game: { white: me === 'w' ? 'Me' : 'Bot', black: me === 'w' ? 'Bot' : 'Me', result: options.result ?? '1-0', headers: { White: me === 'w' ? 'Me' : 'Bot', Black: me === 'w' ? 'Bot' : 'Me', Date: options.date ?? '2026.03.01', ...options.headers } },
     settings: { depth, deepDepth: depth + 6, deepReanalyzedPlies: 0, cache: { hits: 0, misses: 0, size: 0 } },
     moves,
     summary: { accuracyWhite: 80, accuracyBlack: 70, counts: {}, criticalMoments: 0, phases: {} },
@@ -277,5 +283,101 @@ describe('progression overall value', () => {
     assert.equal(emerging.progress.recent.value, 50);
     assert.ok((emerging.progress.overall.value ?? 0) < 30);
     assert.equal(emerging.progress.overall.games, 45);
+  });
+});
+
+
+const MATE_IN_ONE = '6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1';
+
+describe('missed tactics, pieces, losses, breakdowns and summaries', () => {
+  const env = {} as NodeJS.ProcessEnv;
+  const mateChance = (cpl: number): MoveSpec => ({ phase: 'middlegame', fen: MATE_IN_ONE, bestLine: ['a1a8'], san: 'Ra2', error: cpl > 100, cpl });
+  const quiet: MoveSpec = { phase: 'middlegame' };
+
+  it('counts missed and found tactics, and counts a combination once', () => {
+    const games = facts(Array.from({ length: 6 }, (_, i) =>
+      record(`m${i}`, { moves: [mateChance(300), mateChance(300), mateChance(300), mateChance(0), quiet] })));
+    const evals = evaluateMissedTactics(games, 'strict');
+    const any = evals.find((e) => e.id === 'missed:tactics') as PatternEval;
+    assert.equal(any.triggered, true);
+    assert.equal(any.metric, 75);
+    assert.equal(any.insight?.sample.occurrences, 18);
+    assert.equal(any.insight?.examples[0].bestSan, 'Ra8#');
+    assert.equal(any.insight?.examples[0].note, 'Missed mate in 1');
+    assert.equal((evals.find((e) => e.id === 'missed:mate') as PatternEval).triggered, true);
+
+    const chained = facts([record('c', { moves: [mateChance(0), mateChance(0), mateChance(0)] })]);
+    assert.equal(chained[0].moves.filter((move) => move.opportunity).length, 1);
+  });
+
+  it('does not report missed tactics when the owner usually finds them', () => {
+    const games = facts(Array.from({ length: 6 }, (_, i) =>
+      record(`f${i}`, { moves: [mateChance(0), quiet, mateChance(0), quiet, mateChance(0), quiet, mateChance(0), quiet] })));
+    assert.equal((evaluateMissedTactics(games, 'strict').find((e) => e.id === 'missed:tactics') as PatternEval).triggered, false);
+  });
+
+  it('finds the piece whose moves go wrong most often', () => {
+    const games = facts(Array.from({ length: 5 }, (_, i) =>
+      record(`p${i}`, { moves: [
+        ...Array.from({ length: 12 }, () => ({ phase: 'middlegame' as GamePhase, san: 'Bd3', error: true })),
+        ...Array.from({ length: 12 }, () => ({ phase: 'middlegame' as GamePhase, san: 'Nf3' })),
+        ...Array.from({ length: 12 }, () => ({ phase: 'middlegame' as GamePhase, san: 'e4' })),
+      ] })));
+    const bishop = evaluatePieces(games, 'strict').find((e) => e.id === 'piece:B') as PatternEval;
+    assert.equal(bishop.triggered, true);
+    assert.equal(bishop.insight?.metric.baseline, 0);
+    assert.equal(bishop.insight?.kind, 'piece_errors');
+    assert.equal(evaluatePieces(games, 'strict').find((e) => e.id === 'piece:N')?.triggered, false);
+  });
+
+  it('shows where losses are decided', () => {
+    const decided = (id: string, phase: GamePhase) => record(id, { result: '0-1', moves: [quiet, { phase, error: true, before: 20, after: -500, cpl: 520 }, quiet] });
+    const lossGames = facts([decided('l0', 'opening'), decided('l1', 'opening'), decided('l2', 'opening'), decided('l3', 'middlegame'), decided('l4', 'endgame')]);
+    assert.equal(lossGames[0].decisive?.ply, 3);
+    const opening = evaluateLosses(lossGames, 'strict').find((e) => e.id === 'loss:opening') as PatternEval;
+    assert.equal(opening.triggered, true);
+    assert.equal(opening.metric, 60);
+    assert.equal(evaluateLosses(lossGames, 'strict').find((e) => e.id === 'loss:endgame')?.triggered, false);
+    assert.equal(facts([record('w', { result: '1-0', moves: [quiet, { phase: 'opening', error: true, before: 20, after: -500, cpl: 520 }] })])[0].decisive, undefined);
+  });
+
+  it('groups results by opponent strength, type and colour', () => {
+    const games = facts([
+      record('a', { headers: { WhiteElo: '700', BlackElo: '900', Event: 'Play vs Bot' }, moves: [quiet] }),
+      record('b', { headers: { WhiteElo: '700', BlackElo: '720', Event: 'Live Chess', Black: 'Alice' }, result: '0-1', moves: [quiet] }),
+      record('c', { me: 'b', headers: { WhiteElo: '500', BlackElo: '700', Event: 'Live Chess', White: 'Bob' }, result: '0-1', moves: [quiet] }),
+      record('d', { headers: { Black: 'Carol' }, moves: [quiet] }),
+    ]);
+    const result = breakdowns(games);
+    const row = (rows: ReturnType<typeof breakdowns>['opponentStrength'], prefix: string) => rows.find((r) => r.label.startsWith(prefix));
+    assert.equal(row(result.opponentStrength, 'Stronger')?.games, 1);
+    assert.equal(row(result.opponentStrength, 'Similar')?.losses, 1);
+    assert.equal(row(result.opponentStrength, 'Weaker')?.winRate, 100);
+    assert.equal(row(result.opponentStrength, 'Rating unknown')?.games, 1);
+    assert.equal(result.opponentType.find((r) => r.label === 'Bots')?.games, 1);
+    assert.equal(result.opponentType.find((r) => r.label === 'People')?.games, 2);
+    assert.equal(result.opponentType.find((r) => r.label === 'Unknown')?.games, 1);
+    assert.equal(result.color.find((r) => r.label === 'As Black')?.games, 1);
+  });
+
+  it('summarises each game with its worst move and decisive mistake', () => {
+    const games = facts([record('s', { result: '0-1', moves: [quiet, { phase: 'opening', error: true, before: 0, after: -400, cpl: 400, san: 'Qh5' }, { phase: 'middlegame', error: true, cpl: 150 }] })]);
+    const [summary] = gameSummaries(games, new Set(['s']));
+    assert.equal(summary.worst?.san, 'Qh5');
+    assert.equal(summary.worst?.cpl, 400);
+    assert.equal(summary.decisive?.san, 'Qh5');
+    assert.equal(summary.recent, true);
+    assert.equal(summary.opponentType, 'bot');
+  });
+
+  it('serves cached facts but notices when a game changes', () => {
+    const first = record('cache', { moves: [quiet, { phase: 'opening', error: true, cpl: 300 }] });
+    const a = computeInsights([first], { playerOverride: 'me', env });
+    const b = computeInsights([first], { playerOverride: 'me', env });
+    assert.deepEqual(a.summary, b.summary);
+
+    const changed = record('cache', { moves: [quiet, quiet] });
+    const c = computeInsights([changed], { playerOverride: 'me', env });
+    assert.notEqual(c.summary.errorsPer100Moves, a.summary.errorsPer100Moves);
   });
 });

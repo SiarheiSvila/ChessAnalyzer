@@ -487,3 +487,53 @@ body {
 .ins-table a {
   color: var(--accent);
 }
+
+.ins-breakdowns {
+  display: grid;
+  gap: 18px;
+}
+
+.ins-breakdowns .ins-table td:nth-child(2),
+.ins-breakdowns .ins-table th:nth-child(2) {
+  text-align: left;
+}
+
+.ins-games-table td:nth-child(2),
+.ins-games-table td:nth-child(3),
+.ins-games-table td:nth-child(4),
+.ins-games-table td:nth-child(7),
+.ins-games-table td:nth-child(8),
+.ins-games-table th:nth-child(2),
+.ins-games-table th:nth-child(3),
+.ins-games-table th:nth-child(4),
+.ins-games-table th:nth-child(7),
+.ins-games-table th:nth-child(8) {
+  text-align: left;
+}
+
+.ins-breakdowns h3 {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  color: var(--text-2);
+}
+
+.ins-games-scroll {
+  max-height: 560px;
+  overflow: auto;
+}
+
+.ins-games-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+
+.ins-table tr.is-recent td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ins-table .ins-sub-line {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
