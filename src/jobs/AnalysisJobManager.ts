@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 
 import type { RawAnalysisResult } from '../analysis/dto/AnalysisResult';
+import { CURRENT_ANALYSIS_VERSION } from '../analysis/dto/schema';
 import { AppError } from '../shared/errors/AppError';
 import type { AnalysisResultStore } from '../storage/AnalysisResultStore';
 import type { AnalysisJobRecord } from './JobStore';
@@ -113,26 +114,27 @@ export class AnalysisJobManager {
         pgn: request.pgn,
       };
 
-      this.store.update(jobId, {
-        state: 'completed',
-        progress: 100,
-        result,
-      });
-
+      // Persist before exposing the completed state so a client that sees "completed" can always load the result.
       if (this.analysisResultStore) {
-        const completedRecord = this.store.get(jobId);
-        if (!completedRecord) {
+        const runningRecord = this.store.get(jobId);
+        if (!runningRecord) {
           throw new AppError('Completed job was not found in memory store.', 'JOB_STATE_ERROR', { jobId });
         }
 
         await this.analysisResultStore.save({
           jobId,
-          createdAt: completedRecord.createdAt,
-          completedAt: completedRecord.updatedAt,
-          analysisVersion: 1,
+          createdAt: runningRecord.createdAt,
+          completedAt: new Date().toISOString(),
+          analysisVersion: CURRENT_ANALYSIS_VERSION,
           result,
         });
       }
+
+      this.store.update(jobId, {
+        state: 'completed',
+        progress: 100,
+        result,
+      });
 
       console.info('[AnalysisJobManager] Job completed', {
         jobId,

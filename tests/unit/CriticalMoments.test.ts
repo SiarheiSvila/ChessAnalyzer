@@ -48,3 +48,39 @@ describe('CriticalMoments', () => {
     assert.equal(result.reasons.length, 0);
   });
 });
+describe('CriticalMoments v2 rules', () => {
+  it('does not flag an improving move as a swing', () => {
+    const result = detectCriticalMoment({
+      evalBeforeForMover: { kind: 'cp', value: -200 },
+      evalAfterForMover: { kind: 'cp', value: 100 },
+      cpl: 5,
+    });
+    assert.equal(result.isCritical, false);
+  });
+
+  it('does not flag a won position staying won', () => {
+    const result = detectCriticalMoment({
+      evalBeforeForMover: { kind: 'cp', value: 1500 },
+      evalAfterForMover: { kind: 'cp', value: 700 },
+      cpl: 100,
+    });
+    assert.equal(result.isCritical, false);
+  });
+
+  it('does not flag mate staying on the same side, even when the distance changes', () => {
+    assert.equal(detectCriticalMoment({ evalBeforeForMover: { kind: 'mate', value: 5 }, evalAfterForMover: { kind: 'mate', value: 7 }, cpl: 3 }).isCritical, false);
+    assert.equal(detectCriticalMoment({ evalBeforeForMover: { kind: 'mate', value: -3 }, evalAfterForMover: { kind: 'mate', value: -2 }, cpl: 0 }).isCritical, false);
+  });
+
+  it('does not flag the mover finding a mate', () => {
+    const result = detectCriticalMoment({ evalBeforeForMover: { kind: 'cp', value: 400 }, evalAfterForMover: { kind: 'mate', value: 4 }, cpl: 0 });
+    assert.equal(result.isCritical, false);
+  });
+
+  it('flags walking into mate and losing a mate', () => {
+    const into = detectCriticalMoment({ evalBeforeForMover: { kind: 'cp', value: 100 }, evalAfterForMover: { kind: 'mate', value: -3 }, cpl: 600 });
+    assert.ok(into.reasons.includes('mate_score_transition'));
+    const lost = detectCriticalMoment({ evalBeforeForMover: { kind: 'mate', value: 3 }, evalAfterForMover: { kind: 'cp', value: 200 }, cpl: 400 });
+    assert.ok(lost.reasons.includes('mate_score_transition'));
+  });
+});

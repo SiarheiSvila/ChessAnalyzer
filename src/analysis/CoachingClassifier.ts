@@ -1,7 +1,10 @@
 import type { UciScore } from '../engine/uci/UciTypes';
 import type { AnalyzedMove } from './dto/AnalysisResult';
-import type { CoachingExplanation, CoachingMoveType, CoachingReasonCode, TacticalTheme, TacticalThemeType } from './dto/CoachingExplanation';
+import type { CoachingExplanation, CoachingMoveType, CoachingReasonCode, MissedTacticInfo, TacticalTheme, TacticalThemeType } from './dto/CoachingExplanation';
 import { Chess } from 'chess.js';
+
+import { detectOpportunity, MISSED_CPL } from './MissedTactics';
+import { scoreToBoundedCp } from './Scoring';
 
 export class CoachingClassifier {
   private static readonly COACHING_LINE_MAX_MOVES = 16;
@@ -14,11 +17,16 @@ export class CoachingClassifier {
     move: AnalyzedMove,
     bestLine: string[],
     playedLine: string[],
+    previousMoveUci?: string,
   ): CoachingExplanation | undefined {
     const scoreGapCp = this.computeScoreGap(move.evalBestAfter, move.evalAfter);
     const mateInMoves = this.extractMateInMoves(move.evalAfter);
     const tacticalTheme = this.detectTacticalTheme(move);
-    const { type, reasonCodes } = this.classifyType(scoreGapCp, mateInMoves, tacticalTheme?.theme);
+    const missedTactic = this.findMissedTactic(move, bestLine, previousMoveUci);
+    const { type, reasonCodes } = this.withMissedTactic(
+      this.classifyType(scoreGapCp, mateInMoves, tacticalTheme?.theme, move.evalAfter, move.evalBestAfter),
+      missedTactic,
+    );
 
     const primaryReason = this.generatePrimaryReason(type, reasonCodes, scoreGapCp, mateInMoves);
 
@@ -32,6 +40,77 @@ export class CoachingClassifier {
       sequenceLength: Math.max(bestLine.length, playedLine.length),
       mateInMoves,
       tacticalTheme,
+      missedTactic,
+    };
+  }
+
+  /** A missed tactic is the most instructive thing about a move, so it leads the reasons. */
+  private withMissedTactic(
+    classified: { type: CoachingMoveType; reasonCodes: CoachingReasonCode[] },
+    missed: MissedTacticInfo | undefined,
+  ): { type: CoachingMoveType; reasonCodes: CoachingReasonCode[] } {
+    if (!missed) {
+      return classified;
+    }
+
+    const code: CoachingReasonCode = {
+      mate: 'missed_mate',
+      free_piece: 'missed_free_piece',
+      fork: 'missed_fork',
+      material: 'missed_material',
+    }[missed.kind] as CoachingReasonCode;
+
+    return { type: 'bad_move', reasonCodes: [code, ...classified.reasonCodes.filter((existing) => existing !== code)] };
+  }
+
+  /** The tactic the engine's best line started, when the played move was clearly worse than it. */
+  private findMissedTactic(move: AnalyzedMove, bestLine: string[], previousMoveUci?: string): MissedTacticInfo | undefined {
+    if (move.cpl <= MISSED_CPL) {
+      return undefined;
+    }
+
+    const opportunity = detectOpportunity(move.fenBefore, bestLine, previousMoveUci);
+    if (!opportunity) {
+      return undefined;
+    }
+
+    let bestSan: string | undefined;
+    try {
+      const first = bestLine[0];
+      bestSan = new Chess(move.fenBefore).move({ from: first.slice(0, 2), to: first.slice(2, 4), promotion: first.length > 4 ? first[4] : undefined }).san;
+    } catch {
+      bestSan = undefined;
+    }
+
+    return { ...opportunity, bestSan };
+  }
+
+  /**
+   * Re-derive type, reasons and score gap for an already-coached move from its stored evals, keeping the stored
+   * lines and tactical theme. Needs no engine, so saved analyses can be corrected offline.
+   */
+  public recoach(move: AnalyzedMove, previousMoveUci?: string): CoachingExplanation | undefined {
+    const existing = move.coaching;
+    if (!existing) {
+      return undefined;
+    }
+
+    const scoreGapCp = this.computeScoreGap(move.evalBestAfter, move.evalAfter);
+    const mateInMoves = this.extractMateInMoves(move.evalAfter);
+    const missedTactic = this.findMissedTactic(move, existing.bestLine?.length ? existing.bestLine : move.pv, previousMoveUci);
+    const { type, reasonCodes } = this.withMissedTactic(
+      this.classifyType(scoreGapCp, mateInMoves, existing.tacticalTheme?.theme, move.evalAfter, move.evalBestAfter),
+      missedTactic,
+    );
+
+    return {
+      ...existing,
+      type,
+      reasonCodes,
+      scoreGapCp,
+      mateInMoves,
+      primaryReason: this.generatePrimaryReason(type, reasonCodes, scoreGapCp, mateInMoves),
+      missedTactic,
     };
   }
 
@@ -41,26 +120,9 @@ export class CoachingClassifier {
    * Negative gap = good for us (best is worse, we played better)
    */
   private computeScoreGap(bestScore: UciScore, actualScore: UciScore): number {
-    const bestCp = this.scoreToCP(bestScore);
-    const actualCp = this.scoreToCP(actualScore);
+    const bestCp = scoreToBoundedCp(bestScore);
+    const actualCp = scoreToBoundedCp(actualScore);
     return bestCp - actualCp;
-  }
-
-  /**
-   * Convert engine score to centipawns from mover's perspective.
-   */
-  private scoreToCP(score: UciScore): number {
-    if (score.kind === 'cp') {
-      return score.value;
-    }
-
-    // Mate score: map to large CP value
-    // Mate in N: score = N (positive for winner)
-    if (score.kind === 'mate') {
-      return score.value > 0 ? 50000 + score.value * 1000 : -50000 - Math.abs(score.value) * 1000;
-    }
-
-    return 0;
   }
 
   /**
@@ -322,24 +384,24 @@ export class CoachingClassifier {
    */
   private classifyType(
     scoreGapCp: number,
-    mateInMoves?: number,
-    tacticalTheme?: TacticalThemeType,
+    mateInMoves: number | undefined,
+    tacticalTheme: TacticalThemeType | undefined,
+    evalAfter: UciScore,
+    evalBestAfter: UciScore,
   ): { type: CoachingMoveType; reasonCodes: CoachingReasonCode[] } {
-    // STAGE 1: Mate scenarios (highest priority)
+    // STAGE 1: Mate scenarios (highest priority). evalAfter is from the mover's view: the sign decides who mates.
     if (mateInMoves !== undefined) {
-      if (scoreGapCp > 0) {
-        // We're worse => opponent has mate
-        return {
-          type: 'bad_move',
-          reasonCodes: ['loses_to_mate'],
-        };
-      } else {
-        // We're better => we have mate
-        return {
-          type: 'good_move',
-          reasonCodes: ['wins_mate'],
-        };
+      // mate 0 after the move means the mover just delivered checkmate.
+      if (evalAfter.value >= 0) {
+        return { type: 'good_move', reasonCodes: ['wins_mate'] };
       }
+
+      // The mover gets mated. If the best move would have been mated too, the position was already lost.
+      if (evalBestAfter.kind === 'mate' && evalBestAfter.value < 0) {
+        return { type: 'neutral_move', reasonCodes: ['already_lost'] };
+      }
+
+      return { type: 'bad_move', reasonCodes: ['loses_to_mate'] };
     }
 
     // STAGE 2: Tactical themes refine reason codes for bad moves
@@ -462,6 +524,11 @@ export class CoachingClassifier {
       hangs_piece: 'Hangs a piece',
       allows_checkmate: 'Allows checkmate',
       weakens_position: 'Weakens the position',
+      already_lost: 'Already lost',
+      missed_mate: 'Missed a mate',
+      missed_free_piece: 'Missed a free piece',
+      missed_fork: 'Missed a fork',
+      missed_material: 'Missed a winning combination',
 
       // Good moves
       wins_mate: 'Wins a mate',

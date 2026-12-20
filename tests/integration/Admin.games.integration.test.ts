@@ -105,4 +105,34 @@ describe('Admin games integration', () => {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('marks games as unidentified when the configured player matches neither side', async () => {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), 'chessnpm-admin-identity-'));
+
+    try {
+      const store = new LocalAnalysisResultStore(tempDir);
+      await store.save({
+        jobId: '33333333-3333-3333-3333-333333333333',
+        createdAt: '2026-03-16T00:00:00.000Z',
+        completedAt: '2026-03-16T00:00:01.000Z',
+        analysisVersion: 1,
+        result: createResult('2026.03.12'),
+      });
+
+      const manager = new AnalysisJobManager(async () => {
+        throw new Error('runner is not used in this test');
+      });
+      const app = createApp(manager, store);
+
+      const matched = await request(app).get('/api/admin/games?player=ZUVARNA,other');
+      assert.equal(matched.body.games[0].identified, true);
+      assert.equal(matched.body.games[0].myColor, 'black');
+
+      const unmatched = await request(app).get('/api/admin/games?player=nobody');
+      assert.equal(unmatched.body.games[0].identified, false);
+      assert.equal(unmatched.body.games[0].myColor, 'white');
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
 });

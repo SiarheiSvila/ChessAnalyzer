@@ -5,6 +5,11 @@ export interface PersistedAnalysisRecord {
   createdAt: string;
   completedAt: string;
   analysisVersion: number;
+  /** Set when an older record was upgraded: the version it came from. */
+  migratedFrom?: number;
+  migratedAt?: string;
+  /** Set when the game was re-run through the engine after its first analysis. */
+  reanalyzedAt?: string;
   result: RawAnalysisResult;
 }
 

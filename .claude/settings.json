@@ -23,7 +23,11 @@
       "WebFetch(domain:www.chessprogramming.org)",
       "Read(//Users/sergeysvila/Downloads/**)",
       "Bash(git add *)",
-      "Bash(git commit -m ' *)"
+      "Bash(git commit -m ' *)",
+      "Bash(npm run *)",
+      "Bash(python3 -)",
+      "Read(//tmp/**)",
+      "Read(//private/tmp/**)"
     ]
   }
 }

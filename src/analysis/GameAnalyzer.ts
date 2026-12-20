@@ -4,15 +4,16 @@ import { PgnParser } from '../chess/PgnParser';
 import { ReplayService } from '../chess/ReplayService';
 import { CoachingClassifier } from './CoachingClassifier';
 import { detectCriticalMoment } from './CriticalMoments';
+import { detectGamePhase, summarizePhaseAccuracy } from './GamePhase';
 import { PositionEvaluator } from './PositionEvaluator';
 import {
   calculateCpl,
   classifyMove,
-  cplToAccuracy,
-  moverPerspectiveAfterMove,
-  scoreToCp,
+  negateScore,
+  scoreToBoundedCp,
   summarizeBySide,
 } from './Scoring';
+import { CURRENT_COACHING_VERSION, currentScoringSettings } from './dto/schema';
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from './dto/AnalysisResult';
 import type { UciScore } from '../engine/uci/UciTypes';
 
@@ -21,6 +22,8 @@ export interface AnalyzeGameOptions {
   deepDepth?: number;
   enableDeepPass?: boolean;
   criticalCplThreshold?: number;
+  /** Upper bound on deep-pass plies; defaults to 25% of the game (at least 5). Most severe plies win. */
+  maxDeepPlies?: number;
   enableCoaching?: boolean;
   coachingMultiPv?: number;
   onProgress?: (progress: { currentPly: number; totalPlies: number; percent: number }) => void;
@@ -42,7 +45,7 @@ export class GameAnalyzer {
   public async analyzePgn(pgn: string, options: AnalyzeGameOptions = {}): Promise<RawAnalysisResult> {
     this.positionEvaluator.clearCache();
 
-    const depth = options.depth ?? 12;
+    const depth = options.depth ?? 10;
     const deepDepth = options.deepDepth ?? Math.min(depth + 6, 22);
     const enableDeepPass = options.enableDeepPass !== false;
     const criticalCplThreshold = options.criticalCplThreshold ?? 120;
@@ -64,11 +67,15 @@ export class GameAnalyzer {
       });
     }
 
+    const maxDeepPlies = options.maxDeepPlies ?? Math.max(5, Math.ceil(plies.length * 0.25));
     const deepReanalyzeIndexes = enableDeepPass
       ? moves
           .map((move, index) => ({ move, index }))
           .filter(({ move }) => move.isCritical || move.cpl >= criticalCplThreshold)
+          .sort((a, b) => Math.max(b.move.cpl, b.move.evalSwingCp) - Math.max(a.move.cpl, a.move.evalSwingCp))
+          .slice(0, maxDeepPlies)
           .map(({ index }) => index)
+          .sort((a, b) => a - b)
       : [];
 
     for (let index = 0; index < deepReanalyzeIndexes.length; index += 1) {
@@ -85,7 +92,7 @@ export class GameAnalyzer {
     const summaryBySide = summarizeBySide(moves);
     const criticalMoments = moves.filter((move) => move.isCritical).length;
     const cache = this.positionEvaluator.getCacheStats();
-    const phases = this.summarizePhaseAccuracy(moves);
+    const phases = summarizePhaseAccuracy(moves);
 
     return {
       game: {
@@ -99,6 +106,8 @@ export class GameAnalyzer {
         depth,
         deepDepth,
         deepReanalyzedPlies: deepReanalyzeIndexes.length,
+        scoring: currentScoringSettings(),
+        coachingVersion: enableCoaching ? CURRENT_COACHING_VERSION : undefined,
         cache,
       },
       moves,
@@ -137,21 +146,12 @@ export class GameAnalyzer {
     const bestAfterFen = this.applyUciMove(ply.fenBefore, evalBefore.bestMove);
     const evalBestAfter = await this.positionEvaluator.evaluateFen(bestAfterFen, { depth });
 
-    const evalBeforeScore: UciScore = evalBefore.info.score ?? { kind: 'cp', value: 0 };
-    const evalBeforeForMover: UciScore = ply.color === 'w'
-      ? evalBeforeScore
-      : {
-          kind: evalBeforeScore.kind,
-          value: -evalBeforeScore.value,
-        };
-    const evalAfterScore: UciScore = evalAfter.info.score ?? { kind: 'cp', value: 0 };
-    const evalAfterForMover: UciScore = {
-      kind: evalAfterScore.kind,
-      value: -evalAfterScore.value,
-    };
-    const bestAfterForMoverCp = moverPerspectiveAfterMove(evalBestAfter.info.score ?? { kind: 'cp', value: 0 });
+    // UCI scores are relative to the side to move: fenBefore has the mover to move, fenAfter the opponent.
+    const evalBeforeForMover: UciScore = evalBefore.info.score ?? { kind: 'cp', value: 0 };
+    const evalAfterForMover: UciScore = negateScore(evalAfter.info.score ?? { kind: 'cp', value: 0 });
+    const evalBestAfterForMover: UciScore = negateScore(evalBestAfter.info.score ?? { kind: 'cp', value: 0 });
 
-    const cpl = calculateCpl(bestAfterForMoverCp, scoreToCp(evalAfterForMover));
+    const cpl = calculateCpl(scoreToBoundedCp(evalBestAfterForMover), scoreToBoundedCp(evalAfterForMover));
     const label = classifyMove(cpl);
     const critical = detectCriticalMoment({
       evalBeforeForMover,
@@ -169,13 +169,10 @@ export class GameAnalyzer {
       bestMove: evalBefore.bestMove,
       evalBefore: evalBeforeForMover,
       evalAfter: evalAfterForMover,
-      evalBestAfter: {
-        kind: 'cp',
-        value: bestAfterForMoverCp,
-      },
+      evalBestAfter: evalBestAfterForMover,
       cpl,
       label,
-      gamePhase: this.detectGamePhase(ply.fenBefore, ply.ply),
+      gamePhase: detectGamePhase(ply.fenBefore, ply.ply),
       isCritical: critical.isCritical,
       criticalReasons: critical.reasons,
       evalSwingCp: critical.evalSwingCp,
@@ -189,7 +186,8 @@ export class GameAnalyzer {
       // Threat line: engine's best continuation from fenAfter (how the opponent punishes the mistake).
       // Mirrors how bestLine comes from evalBefore — both now evaluated at the same depth and multiPv.
       const threatLine = (evalAfter.info.pv ?? []).slice(0, GameAnalyzer.COACHING_PLAYED_LINE_MAX_MOVES);
-      const coaching = this.coachingClassifier.classifyMove(analyzedMove, bestLine, playedLine);
+      const previousMoveUci = coachingOptions.plies.find((candidate) => candidate.ply === ply.ply - 1)?.uciMove;
+      const coaching = this.coachingClassifier.classifyMove(analyzedMove, bestLine, playedLine, previousMoveUci);
       if (coaching) {
         analyzedMove.coaching = {
           ...coaching,
@@ -221,58 +219,6 @@ export class GameAnalyzer {
       result.push(plies[i].uciMove);
     }
     return result;
-  }
-
-  private summarizePhaseAccuracy(moves: AnalyzedMove[]): {
-    white: { opening: number; middlegame: number; endgame: number };
-    black: { opening: number; middlegame: number; endgame: number };
-  } {
-    const acc = (color: 'w' | 'b', phase: GamePhase): number => {
-      const subset = moves.filter((m) => m.color === color && m.gamePhase === phase);
-      if (subset.length === 0) return 0;
-      const sum = subset.reduce((s, m) => s + cplToAccuracy(m.cpl), 0);
-      return Math.round((sum / subset.length) * 10) / 10;
-    };
-
-    return {
-      white: {
-        opening: acc('w', 'opening'),
-        middlegame: acc('w', 'middlegame'),
-        endgame: acc('w', 'endgame'),
-      },
-      black: {
-        opening: acc('b', 'opening'),
-        middlegame: acc('b', 'middlegame'),
-        endgame: acc('b', 'endgame'),
-      },
-    };
-  }
-
-  private detectGamePhase(fenBefore: string, ply: number): GamePhase {
-    // Opening: first 20 half-moves (10 full moves per side)
-    if (ply <= 20) {
-      return 'opening';
-    }
-
-    // Count non-pawn, non-king material from FEN board section
-    const boardSection = fenBefore.split(' ')[0];
-    // Q=9, R=5, B=3, N=3 — total starting major/minor material per side = 39 (excl. king)
-    // Endgame threshold: total across both sides ≤ 14 points (roughly rook + minor piece each)
-    let material = 0;
-    for (const ch of boardSection) {
-      switch (ch) {
-        case 'Q': case 'q': material += 9; break;
-        case 'R': case 'r': material += 5; break;
-        case 'B': case 'b': material += 3; break;
-        case 'N': case 'n': material += 3; break;
-      }
-    }
-
-    if (material <= 14) {
-      return 'endgame';
-    }
-
-    return 'middlegame';
   }
 
   private applyUciMove(fen: string, uciMove: string): string {

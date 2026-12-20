@@ -803,3 +803,9 @@ button {
     max-height: 360px;
   }
 }
+
+.coaching-missed {
+  margin-top: 4px;
+  color: #fab219;
+  font-weight: 600;
+}

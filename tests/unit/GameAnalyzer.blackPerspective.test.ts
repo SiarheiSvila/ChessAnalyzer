@@ -29,13 +29,15 @@ class PerspectiveMockService {
 }
 
 describe('GameAnalyzer black perspective', () => {
-  it('normalizes evalBefore into mover perspective for black moves', async () => {
+  it('keeps evalBefore as the side-to-move score, which is already the mover perspective, for black moves', async () => {
     const analyzer = new GameAnalyzer(new PositionEvaluator(new PerspectiveMockService()));
     const result = await analyzer.analyzePgn('1. e4 e5', { depth: 8, enableDeepPass: false });
 
     assert.equal(result.moves.length, 2);
     const blackMove = result.moves[1];
     assert.equal(blackMove.color, 'b');
-    assert.deepEqual(blackMove.evalBefore, { kind: 'cp', value: -120 });
+    // fenAfter has white to move (+30), so black's evalAfter is -30 from black's view
+    assert.deepEqual(blackMove.evalAfter, { kind: 'cp', value: -30 });
+    assert.deepEqual(blackMove.evalBefore, { kind: 'cp', value: 120 });
   });
 });

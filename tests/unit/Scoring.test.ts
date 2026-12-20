@@ -5,8 +5,10 @@ import {
   calculateCpl,
   classifyMove,
   cplToAccuracy,
-  moverPerspectiveAfterMove,
+  negateScore,
+  scoreToBoundedCp,
   scoreToCp,
+  CPL_CEILING,
   summarizeBySide,
 } from '../../src/analysis/Scoring';
 
@@ -24,9 +26,32 @@ describe('Scoring', () => {
     assert.equal(classifyMove(251), 'Blunder');
   });
 
-  it('normalizes side-to-move scores into mover perspective after move', () => {
-    assert.equal(moverPerspectiveAfterMove({ kind: 'cp', value: 80 }), -80);
-    assert.equal(moverPerspectiveAfterMove({ kind: 'cp', value: -35 }), 35);
+  it('negates side-to-move scores into the other side perspective', () => {
+    assert.deepEqual(negateScore({ kind: 'cp', value: 80 }), { kind: 'cp', value: -80 });
+    assert.deepEqual(negateScore({ kind: 'mate', value: -4 }), { kind: 'mate', value: 4 });
+  });
+
+  it('bounds cp and ranks any mate above any cp, faster mates higher', () => {
+    assert.equal(scoreToBoundedCp({ kind: 'cp', value: 250 }), 250);
+    assert.equal(scoreToBoundedCp({ kind: 'cp', value: 7200 }), 1000);
+    assert.equal(scoreToBoundedCp({ kind: 'cp', value: -7200 }), -1000);
+    assert.ok(scoreToBoundedCp({ kind: 'mate', value: 23 }) >= scoreToBoundedCp({ kind: 'cp', value: 99999 }));
+    assert.ok(scoreToBoundedCp({ kind: 'mate', value: 1 }) > scoreToBoundedCp({ kind: 'mate', value: 5 }));
+    assert.ok(scoreToBoundedCp({ kind: 'mate', value: -1 }) < scoreToBoundedCp({ kind: 'mate', value: -5 }));
+    assert.equal(scoreToBoundedCp({ kind: 'mate', value: 1 }), 1019);
+    assert.equal(scoreToBoundedCp({ kind: 'mate', value: -30 }), -1000);
+  });
+
+  it('does not turn a slower mate for the mover into a blunder', () => {
+    const best = scoreToBoundedCp({ kind: 'mate', value: 4 });
+    const played = scoreToBoundedCp({ kind: 'mate', value: 5 });
+    assert.ok(calculateCpl(best, played) <= 10);
+    assert.equal(classifyMove(calculateCpl(best, played)), 'Best');
+  });
+
+  it('caps cpl for cp-to-mate-against and mate-to-mate-against swings', () => {
+    assert.equal(calculateCpl(scoreToBoundedCp({ kind: 'cp', value: 1058 }), scoreToBoundedCp({ kind: 'mate', value: -12 })), CPL_CEILING);
+    assert.equal(calculateCpl(scoreToBoundedCp({ kind: 'mate', value: 3 }), scoreToBoundedCp({ kind: 'mate', value: -3 })), CPL_CEILING);
   });
 
   it('converts mate scores with higher priority than centipawn', () => {

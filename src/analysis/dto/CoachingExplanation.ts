@@ -13,6 +13,11 @@ export type CoachingReasonCode =
   | 'hangs_piece'
   | 'allows_checkmate'
   | 'weakens_position'
+  | 'already_lost'
+  | 'missed_mate'
+  | 'missed_free_piece'
+  | 'missed_fork'
+  | 'missed_material'
   // Good move scenarios
   | 'wins_mate'
   | 'wins_piece'
@@ -77,4 +82,18 @@ export interface CoachingExplanation {
 
   // Optional: tactical theme details
   tacticalTheme?: TacticalTheme;
+
+  // Optional: a tactic the engine's best line started here that the played move missed
+  missedTactic?: MissedTacticInfo;
+}
+
+export interface MissedTacticInfo {
+  kind: 'mate' | 'free_piece' | 'fork' | 'material';
+  mateIn?: number;
+  /** Piece taken or forked, as a chess.js letter (q, r, b, n, p, k). */
+  target?: string;
+  /** Pawns of material the best line wins. */
+  gain: number;
+  /** The best move in standard notation. */
+  bestSan?: string;
 }

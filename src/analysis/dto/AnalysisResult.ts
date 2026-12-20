@@ -15,6 +15,16 @@ export interface RawMoveAnalysis {
   pv: string[];
 }
 
+export interface ScoringSettings {
+  cpClamp: number;
+  mateBaseCp: number;
+  mateDistanceCap: number;
+  cplCeiling: number;
+  swingThresholdCp: number;
+  highCplThreshold: number;
+  decisiveCp: number;
+}
+
 export type GamePhase = 'opening' | 'middlegame' | 'endgame';
 
 export interface AnalyzedMove extends RawMoveAnalysis {
@@ -41,6 +51,10 @@ export interface RawAnalysisResult {
     depth: number;
     deepDepth: number;
     deepReanalyzedPlies: number;
+    /** Scoring rules the derived fields were computed with (absent on v1 data). */
+    scoring?: ScoringSettings;
+    /** Which coaching fields the stored explanations carry (absent or 1 means no missedTactic). */
+    coachingVersion?: number;
     cache: {
       hits: number;
       misses: number;

@@ -123,7 +123,7 @@ For each ply, produce: 1-indexed ply number, move in SAN notation, move in UCI f
 
 ### FR-03: Position Evaluation
 - **FR-03.1** Evaluate every position using Stockfish via the UCI protocol
-- **FR-03.2** Default analysis depth: 12; configurable via `settings.depth` (range 1–40)
+- **FR-03.2** Default analysis depth: 10; configurable via `settings.depth` (range 1–40)
 - **FR-03.3** Two-pass analysis:
   - **Fast pass** — evaluate all plies at the configured depth
   - **Deep pass** — re-evaluate critical plies at `min(depth + 6, 22)`
@@ -194,7 +194,7 @@ For each ply, produce: 1-indexed ply number, move in SAN notation, move in UCI f
 - **FR-09.6** System supports deleting a stored analysis by jobId
 
 ### FR-10: Board Orientation (Viewer Preference)
-- **FR-10.1** When `ADMIN_PLAYER_NAME` env var is set, determine which color that player was in the game
+- **FR-10.1** When `ADMIN_PLAYER_NAME` or `PLAYER_NAMES` is set, determine which color that player was in the game (if neither or both sides match, no viewer preference is returned)
 - **FR-10.2** If the player played Black, default the board to flipped orientation
 - **FR-10.3** Return a `viewer` object alongside the analysis result: `{ playerName, playerColor, boardFlipped }`
 - **FR-10.4** If no player name is configured, the admin page can infer the most-frequently-appearing player name across all stored games as the default
@@ -580,6 +580,7 @@ No pagination is currently specified. For large game histories this may become n
 | `PORT` | No | `3000` | HTTP server port |
 | `ANALYSIS_STORAGE_DIR` | No | `storage/local/analyses` | Directory for persisted analyses |
 | `ADMIN_PLAYER_NAME` | No | `''` | Player name to identify as "you" in admin/viewer |
+| `PLAYER_NAMES` | No | `''` | Comma-separated aliases that identify "you" (case-insensitive), combined with `ADMIN_PLAYER_NAME`. Resolved by `src/analysis/PlayerIdentity.ts`; games where neither or both sides match are `unknown` and the admin list marks them `identified: false` |
 
 Loaded via `dotenv` at startup from a `.env` file (gitignored).
 

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chess Analyzer Insights</title>
+    <link rel="stylesheet" href="/insights.css" />
+  </head>
+  <body>
+    <main class="ins-layout">
+      <header class="ins-header">
+        <a class="ins-back" href="/admin">&larr; Game Admin</a>
+        <h1>Insights</h1>
+        <p id="playerLine" class="ins-sub">Patterns in your own moves across all analyzed games.</p>
+      </header>
+
+      <section class="ins-toolbar" aria-label="Comparison window">
+        <label for="recentSelect">Compare the last</label>
+        <select id="recentSelect">
+          <option value="3">3</option>
+          <option value="5" selected>5</option>
+          <option value="8">8</option>
+          <option value="10">10</option>
+          <option value="20">20</option>
+        </select>
+        <span>games with the games before them</span>
+        <span id="updating" class="ins-updating" hidden>Updating&hellip;</span>
+      </section>
+
+      <div id="message" class="ins-message" role="status" hidden></div>
+
+      <div id="content" hidden>
+        <section class="ins-panel" aria-labelledby="overviewTitle">
+          <h2 id="overviewTitle">Overview</h2>
+          <div id="overview"></div>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="timelineTitle">
+          <div class="ins-panel-head">
+            <h2 id="timelineTitle">Game by game</h2>
+            <div class="ins-segmented" role="radiogroup" aria-label="Measure">
+              <label><input type="radio" name="metric" value="errors" checked /><span>Errors</span></label>
+              <label><input type="radio" name="metric" value="blunders" /><span>Blunders</span></label>
+              <label><input type="radio" name="metric" value="accuracy" /><span>Accuracy</span></label>
+            </div>
+          </div>
+          <p id="timelineNote" class="ins-hint"></p>
+          <div id="timelineKey" class="ins-key"></div>
+          <div id="timelineChart" class="ins-chart"></div>
+          <details class="ins-table-view">
+            <summary>Show the data as a table</summary>
+            <div id="timelineTable"></div>
+          </details>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="overallTitle">
+          <h2 id="overallTitle">Overall insights</h2>
+          <p id="overallHint" class="ins-hint"></p>
+          <div id="overallList" class="ins-cards"></div>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="recentTitle">
+          <h2 id="recentTitle">Last games</h2>
+          <p id="recentHint" class="ins-hint"></p>
+          <div id="recentTable"></div>
+          <div id="emergingList" class="ins-cards"></div>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="recoveredTitle">
+          <h2 id="recoveredTitle">Recovered</h2>
+          <p id="recoveredHint" class="ins-hint"></p>
+          <div id="recoveredList" class="ins-cards ins-cards-compact"></div>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="breakdownTitle">
+          <h2 id="breakdownTitle">How you do against different opponents</h2>
+          <p class="ins-hint">Not weaknesses, just context. Win rate is the share of games you won.</p>
+          <div id="breakdowns" class="ins-breakdowns"></div>
+        </section>
+
+        <section class="ins-panel" aria-labelledby="gamesTitle">
+          <h2 id="gamesTitle">Your games</h2>
+          <p class="ins-hint">Newest first. The worst move is your biggest mistake; "decided" is the move that turned a lost game from level to clearly lost.</p>
+          <div id="gamesTable"></div>
+        </section>
+      </div>
+    </main>
+
+    <script src="/insights-helpers.js"></script>
+    <script src="/insights-chart.js"></script>
+    <script src="/insights.js"></script>
+  </body>
+</html>

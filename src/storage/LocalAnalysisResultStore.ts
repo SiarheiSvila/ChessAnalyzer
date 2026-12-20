@@ -2,6 +2,7 @@ import path from 'node:path';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 
 import { AppError } from '../shared/errors/AppError';
+import { upgradeRecord } from '../analysis/UpgradeRecord';
 import type { AnalysisResultStore, PersistedAnalysisRecord } from './AnalysisResultStore';
 
 function assertSafeJobId(jobId: string): void {
@@ -63,7 +64,7 @@ export class LocalAnalysisResultStore implements AnalysisResultStore {
         throw new AppError('Stored analysis payload has invalid format.', 'STORAGE_PARSE_ERROR', { jobId });
       }
 
-      return parsed;
+      return upgradeRecord(parsed);
     } catch (error) {
       if (isObject(error) && 'code' in error && error.code === 'ENOENT') {
         return undefined;
@@ -104,7 +105,7 @@ export class LocalAnalysisResultStore implements AnalysisResultStore {
             return undefined;
           }
 
-          return parsed;
+          return upgradeRecord(parsed);
         } catch {
           return undefined;
         }

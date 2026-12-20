@@ -21,6 +21,12 @@
     };
   }
 
+  // "Mate 0" is a checkmate just delivered. Flipping it to the other side's view gives -0, which `value < 0` cannot see,
+  // so the sign of a mate score has to be read with this instead.
+  function isLosingMate(value) {
+    return value < 0 || Object.is(value, -0);
+  }
+
   function decodeLegacyMate(score) {
     if (score.kind !== 'cp' || Math.abs(score.value) < 90000) {
       return score;
@@ -38,7 +44,7 @@
     const s = decodeLegacyMate(score);
 
     if (s.kind === 'mate') {
-      return s.value >= 0 ? `M${s.value}` : `M-${Math.abs(s.value)}`;
+      return isLosingMate(s.value) ? `M-${Math.abs(s.value)}` : `M${s.value}`;
     }
 
     const value = s.value / 100;
@@ -54,7 +60,9 @@
     const s = decodeLegacyMate(score);
 
     if (s.kind === 'mate') {
-      return s.value >= 0 ? 10000 - Math.min(s.value, 99) * 100 : -10000 + Math.min(Math.abs(s.value), 99) * 100;
+      return isLosingMate(s.value)
+        ? -10000 + Math.min(Math.abs(s.value), 99) * 100
+        : 10000 - Math.min(s.value, 99) * 100;
     }
 
     return s.value;
@@ -149,7 +157,31 @@
     };
   }
 
+  const TARGET_NAMES = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn', k: 'king' };
+
+  /** One line for the coaching panel, for example "Missed: mate in 1. Best was Rd7#." Empty when nothing was missed. */
+  function describeMissedTactic(missed) {
+    if (!missed || typeof missed.kind !== 'string') {
+      return '';
+    }
+
+    const target = TARGET_NAMES[missed.target] || 'piece';
+    const what = {
+      mate: `mate in ${missed.mateIn || 1}`,
+      free_piece: `a free ${target}`,
+      fork: `a fork${missed.target === 'k' ? ' with check' : ''}, winning ${missed.gain} pawns of material`,
+      material: `a forced win of ${missed.gain} pawns of material`,
+    }[missed.kind];
+
+    if (!what) {
+      return '';
+    }
+
+    return `Missed: ${what}.${missed.bestSan ? ` Best was ${missed.bestSan}.` : ''}`;
+  }
+
   const api = {
+    describeMissedTactic,
     formatEval,
     evalToNumber,
     evalToNumberForPerspective,
