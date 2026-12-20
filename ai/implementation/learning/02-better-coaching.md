@@ -215,3 +215,33 @@ What 03-insights needs from this workstream (the contract, stable once `coaching
 - `weakens_position` <= 30% of the owner's inaccuracies/mistakes/blunders; every explanation passes the length/style test; the manual 30-move review hits >= 80% correct.
 - Re-coached stored analyses regenerated via `recoach.ts`; no engine required for that run.
 - README and `docs/project-spec-for-ai.md` updated with the new fields (data shape section) and the `ai/implementation/learning/03-insights-feature` author confirms the contract in section 6 is sufficient.
+
+## 11. Refinements from the 66-game corpus (2026-12-20)
+
+Status: the mate stage of W0 is done (sign-based mate decision, `already_lost` reason code, `CoachingClassifier.recoach()` used by the upgrade path). Everything else below is still open. Numbers are the owner's own 582 inaccuracies, mistakes and blunders (2,611 own moves).
+
+### 11.1 Corrections to earlier assumptions
+- **`weakens_position` is over-counted.** The classifier appends it as a secondary code to every `allows_*` result, so it appeared in 566 of the errors (the "77%" figure was an artefact). As the primary or only reason it covers 95 errors (16%).
+- **Endgame is not the weak phase.** Own errors per 100 moves: middlegame 26.0, opening 21.7, endgame 13.6. The earlier endgame swings came from the Black `evalBefore` bug. W5 (phase detection) drops to low priority.
+- **Most errors happen from a good position:** 39% when better (+1.5 to +6), 24% when clearly winning (>= +6), 20% when equal, 13% when worse, 5% when already lost. See W8.
+
+### 11.2 W0 theme precision is the top priority (bigger than W1)
+Tactical themes drive 47% of errors by count (`allows_fork` 275, `allows_pin` 94, `allows_discovery` 91, `allows_skewer` 11) and about 70% of CPL cost (fork alone 57k of about 109k total CPL), yet they are weakly confirmed. Proxy test (replay `threatLine[0..3]` from `fenAfter`, count a confirmation when the mover nets >= 2 pawns of material loss within 4 plies): fork 33%, pin 14%, discovery 13%, skewer 36%. Meaning: about two thirds of "allows a fork" labels are a theme present in the position, not a tactic that actually hurt.
+- Change W0 steps 3-5 acceptance to a measurable gate: confirmed share (same proxy) of at least 60% for every `allows_*` code. Unconfirmed themes are downgraded to the generic bucket instead of emitted.
+- Keep `tacticalTheme` as a position tag and add `tacticConfirmed: boolean` (set from the threatLine replay) so aggregation can count only confirmed tactics.
+
+### 11.3 W1 re-sized: `weakens_position` as the only reason (95 errors)
+From stored lines only: 73% are small losses (CPL below 150, mostly inaccuracies), 8% lose material within 4 plies (detectable by replaying `threatLine`, engine-free), 19% are large losses with no material found (king safety, tempo, structure).
+- W1a (cheap): material replay from `threatLine` yields `loses_material`/`hangs_piece`. No engine needed, works on stored games via `recoach`.
+- W1b: small losses are not "weakening": render them as "Slight inaccuracy" and exclude them from pattern counts (they inflate noise).
+- W1c: board-fact heuristics (king exposure, undefended piece, pawn structure) only for the 19% large-loss bucket. Smaller than originally thought; do it after W0 and W8.
+
+### 11.4 Other items re-scoped
+- **W3 openings:** 51 of 66 games have no ECO header, so a move-based opening detector with a bundled ECO table is required, not optional. Also add "first error ply" and "left theory" (median first error is ply 12; 58% of games have their first error by ply 12).
+- **W4 clock:** blocked. No stored PGN has clock data. Keep as optional until the owner supplies full Chess.com exports or enables an import that keeps `[%clk]`.
+- **W2 missed tactics:** keep, but only after W0 so `TacticFinder` is shared and precise.
+
+### 11.5 New items
+- **W8 Advantage conversion and turning point** (stored evals only). 53 of 66 games reached +3 or better at some point for the owner; 45 were won and 8 were not. Mark per game the turning move (largest drop while ahead) and tag errors made when ahead. This is the cheapest high-value lesson in the data.
+- **W9 Context damping.** Tag each error with its position context (`ahead`, `equal`, `behind`, `decided`). Errors at >= +6 or <= -6 should not weigh like errors in equal positions. Needed by 03 for fair ranking.
+- **W10 Replace jargon with causes in the UI text** only after W0/W1 are measured; avoid new wording on unconfirmed labels.

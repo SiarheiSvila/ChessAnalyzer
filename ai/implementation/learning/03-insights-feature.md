@@ -255,3 +255,38 @@ Contract to agree with both streams: reason codes and `gamePhase` must stay a cl
 - `npm run typecheck` and `npm test` pass; new unit and integration tests cover each generator, ranking, the API and `parsePlyParam`.
 - No analysis files are modified or rewritten by the feature.
 - README and docs updated; the 01/02 dependency list in section 5 is acknowledged by those workstreams, or the fallbacks are documented in the code.
+
+## 12. Refinements from the 66-game corpus (2026-12-20)
+
+Corpus: 66 games (47 wins, 18 losses, 1 draw), 5,214 plies, 2,611 own moves, owner White in 25 and Black in 41, dates 2025-11 to 2026-12. All stored files are v2. This is enough data for the sample-size rules below; the "Early signals" bucket will be mostly empty for common patterns.
+
+### 12.1 Corrections and gates
+- **Do not rank by `weakens_position` counts.** It is a secondary code on every tactical result (see 02 section 11), so its frequency is an artefact.
+- **Count only confirmed tactics.** Forks, pins and discoveries are weakly confirmed today (13-36%, see 02 section 11.2). Insights on themes must wait for `tacticConfirmed` (02 W0) or use a stricter gate, otherwise the headline "you allow forks" would be mostly noise.
+- **Rank by impact, not frequency.** Score = total CPL of the pattern's occurrences, damped by context (02 W9: errors at >= +6 or <= -6 count less). Frequency alone puts small, frequent inaccuracies on top.
+- **Exclude low-quality games.** Use the `analysisQuality` helper (01 DQ-7): 6 games are at depth 6/12 and are excluded from aggregates by default.
+- Sample-size rules stay as planned (pattern >= 5 occurrences in >= 3 games; trend >= 6 games), but raise the headline threshold to >= 8 occurrences in >= 4 games now that the data allows it.
+
+### 12.2 Insights the data already supports (stored evals only, no further engine work)
+| Insight | Data | Value on the corpus |
+|---|---|---|
+| Weakest phase | errors per 100 own moves by phase | middlegame 26.0, opening 21.7, endgame 13.6 |
+| Early errors | ply of first inaccuracy or worse | median ply 12; 58% of games by ply 12 |
+| Advantage conversion | games with eval >= +3 vs outcome | 45 of 53 won; 8 thrown, each with a turning move |
+| Errors from a good position | position context of errors | 63% of errors at better or clearly winning |
+| Result and accuracy | summary and headers | 47 W / 18 L / 1 D; accuracy about 82 (White 82.8, Black 80.7) |
+| Plateau | accuracy over time | 81.2 (first half) vs 81.9 (second half): flat; show only if change exceeds a set threshold |
+| Blunder rate | blunders per 100 own moves | 5.2 (errors 22.3 per 100) |
+
+Colour split (82.8 vs 80.7) is below any sensible threshold: do not surface it as an insight.
+
+### 12.3 Re-ordered MVP
+1. **MVP-1 (can start after DQ-5 and DQ-7):** weakest phase, first-error timing, advantage conversion with turning-move examples, accuracy and result summary, blunder rate. All use stored data and do not depend on tactical labels.
+2. **MVP-2 (after 02 W0 precision gate and W9):** top recurring tactical patterns, impact-ranked, confirmed only.
+3. **MVP-3 (after 02 W3):** openings (needs the ECO table, since 51 of 66 games have no header), trends, and puzzles from confirmed missed tactics.
+
+### 12.4 New items for this plan
+- **I-1 Turning-point finder:** per game, the own move with the largest eval drop while ahead; link to `/analysis/:jobId?ply=N`.
+- **I-2 "Where you give it away" insight:** share of errors made when ahead and their CPL cost, with the top examples.
+- **I-3 Confidence labels:** show the sample size on each insight and downgrade wording when n is small; hide insights below thresholds instead of showing weak ones.
+- **I-4 Insight regression test:** compute insights over fixtures (01 DQ-1) and pin the output, so rule changes show up as reviewed diffs.

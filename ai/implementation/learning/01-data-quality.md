@@ -234,3 +234,25 @@ Open questions (owner decisions):
 - Depth study run and its recommendation recorded in the PR.
 - Fixture-based golden tests run in `npm test` without an engine; `npm run typecheck` and the full test suite are green.
 - Handover note to 02 and 03 listing: the shared score function, the final critical semantics, the schema module and `normalizeRecord`, and the identity resolver API.
+
+## 8. Status and refinements (2026-12-20, after DQ-0..4 and a 66-game corpus)
+
+### 8.1 Done (branch `feature/learning-insights`)
+- DQ-0 Black `evalBefore` sign fix. DQ-2 bounded mate/cp scoring (cp clamp 1000, mates 1000..1019, CPL ceiling 1000), shared with `CoachingClassifier`, `evalBestAfter` keeps its mate kind.
+- DQ-3 critical rules (signed deterioration, decisive-stays-decisive ignored, mate only when the mate situation changes). Top-N ranking (O-2) was not needed: critical share is 11.4% of plies across 66 games (target 8-25%). Deep pass capped at 25% of plies (`maxDeepPlies`).
+- DQ-4 `analysisVersion` 2, `settings.scoring`, tolerant reader (`upgradeRecord` applied in `LocalAnalysisResultStore` reads), `npm run analyses:migrate` (dry run by default, `--write` backs up to `.backup-v1/`). All 66 stored files are v2.
+- Also: persist-before-complete race in `AnalysisJobManager` fixed. Rescore module and report script (`analyses:rescore-report`).
+- Decisions taken: clamp not win-probability (O-1), rescore not re-analyse (O-5), derive the player side at read time (O-3), no fast-pass snapshot (O-4).
+
+### 8.2 Corpus findings that change priorities
+1. Data is clean: 66 games, 5,214 plies, no duplicate `Link`, no NaN, no missing coaching, no `0000` best moves.
+2. **Depth is mixed**: 60 games at depth 10/16 and 6 at 6/12. An uncommitted working-tree edit changes the `GameAnalyzer` default depth from 12 to 6, so more depth-6 games will appear. Depth-6 labels are the least trustworthy data we have.
+3. **ECO is absent in 51 of 66 games** (the header is not exported for bot games), so opening insights cannot rely on the header (see 02 W3).
+4. No PGN carries `[%clk]` (0 of 66).
+
+### 8.3 Remaining work, in priority order
+- **DQ-5 Player identity** (unchanged, still required; the owner is in all 66 games, as White in 25 and Black in 41, so the resolver must be reliable for both colours).
+- **DQ-7 Depth as a first-class attribute (new).** Store and expose `settings.depth`/`deepDepth` (already stored) and add a shared `analysisQuality(record)` helper: `ok` when depth >= 10, `low` otherwise. Insights exclude `low` games from aggregates by default and list them as "re-analyse at higher depth". Decide with the owner whether to restore the default depth to >= 10 (the uncommitted edit lowers it to 6; the UI default in `public/index.html` is 10). Add a `reanalyze` mode to the migration script so the 6 low-depth games can be re-run from their stored PGN with Stockfish.
+- **DQ-6 Fast-vs-deep study** (unchanged; now also answers "how wrong is depth 6?").
+- **DQ-8 Import hygiene (new, small).** De-duplicate by PGN `Link` (or a hash of the moves) when importing so a game analysed twice does not count twice in aggregates. No duplicates exist today.
+- **DQ-1 Fixtures.** Pick fixtures from the 66-game corpus: one mate-heavy, one Black win, one loss, one depth-6, one legacy (migrated) file.
