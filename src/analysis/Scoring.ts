@@ -14,12 +14,18 @@ export interface SideSummary {
   };
 }
 
+export const CP_CLAMP = 1000;
+export const MATE_BASE_CP = 1000;
+export const MATE_DISTANCE_CAP = 20;
+export const CPL_CEILING = 1000;
+
 function mateToCp(value: number): number {
   const sign = Math.sign(value) || 1;
   const magnitude = 100_000 - Math.min(99, Math.abs(value)) * 1_000;
   return sign * magnitude;
 }
 
+/** Unbounded legacy mapping (v1 data). Only for decoding stored v1 analyses; use scoreToBoundedCp for scoring. */
 export function scoreToCp(score: UciScore): number {
   if (score.kind === 'cp') {
     return score.value;
@@ -28,8 +34,21 @@ export function scoreToCp(score: UciScore): number {
   return mateToCp(score.value);
 }
 
-export function moverPerspectiveAfterMove(scoreFromOppSideToMove: UciScore): number {
-  return -scoreToCp(scoreFromOppSideToMove);
+/**
+ * Bounded centipawn equivalent: cp is clamped to +-CP_CLAMP, a mate maps just above the clamp
+ * (faster mates score higher), so any mate outranks any cp and the whole range stays within +-1019.
+ */
+export function scoreToBoundedCp(score: UciScore): number {
+  if (score.kind === 'cp') {
+    return Math.max(-CP_CLAMP, Math.min(CP_CLAMP, score.value));
+  }
+
+  const sign = Math.sign(score.value) || 1;
+  return sign * (MATE_BASE_CP + MATE_DISTANCE_CAP - Math.min(Math.abs(score.value), MATE_DISTANCE_CAP));
+}
+
+export function negateScore(score: UciScore): UciScore {
+  return { kind: score.kind, value: -score.value };
 }
 
 export function classifyMove(cpl: number): MoveLabel {
@@ -57,7 +76,7 @@ export function classifyMove(cpl: number): MoveLabel {
 }
 
 export function calculateCpl(bestAfterMoverCp: number, actualAfterMoverCp: number): number {
-  return Math.max(0, Math.round(bestAfterMoverCp - actualAfterMoverCp));
+  return Math.min(CPL_CEILING, Math.max(0, Math.round(bestAfterMoverCp - actualAfterMoverCp)));
 }
 
 export function cplToAccuracy(cpl: number): number {

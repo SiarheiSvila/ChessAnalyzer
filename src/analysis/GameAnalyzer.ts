@@ -9,8 +9,8 @@ import {
   calculateCpl,
   classifyMove,
   cplToAccuracy,
-  moverPerspectiveAfterMove,
-  scoreToCp,
+  negateScore,
+  scoreToBoundedCp,
   summarizeBySide,
 } from './Scoring';
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from './dto/AnalysisResult';
@@ -137,21 +137,12 @@ export class GameAnalyzer {
     const bestAfterFen = this.applyUciMove(ply.fenBefore, evalBefore.bestMove);
     const evalBestAfter = await this.positionEvaluator.evaluateFen(bestAfterFen, { depth });
 
-    const evalBeforeScore: UciScore = evalBefore.info.score ?? { kind: 'cp', value: 0 };
-    const evalBeforeForMover: UciScore = ply.color === 'w'
-      ? evalBeforeScore
-      : {
-          kind: evalBeforeScore.kind,
-          value: -evalBeforeScore.value,
-        };
-    const evalAfterScore: UciScore = evalAfter.info.score ?? { kind: 'cp', value: 0 };
-    const evalAfterForMover: UciScore = {
-      kind: evalAfterScore.kind,
-      value: -evalAfterScore.value,
-    };
-    const bestAfterForMoverCp = moverPerspectiveAfterMove(evalBestAfter.info.score ?? { kind: 'cp', value: 0 });
+    // UCI scores are relative to the side to move: fenBefore has the mover to move, fenAfter the opponent.
+    const evalBeforeForMover: UciScore = evalBefore.info.score ?? { kind: 'cp', value: 0 };
+    const evalAfterForMover: UciScore = negateScore(evalAfter.info.score ?? { kind: 'cp', value: 0 });
+    const evalBestAfterForMover: UciScore = negateScore(evalBestAfter.info.score ?? { kind: 'cp', value: 0 });
 
-    const cpl = calculateCpl(bestAfterForMoverCp, scoreToCp(evalAfterForMover));
+    const cpl = calculateCpl(scoreToBoundedCp(evalBestAfterForMover), scoreToBoundedCp(evalAfterForMover));
     const label = classifyMove(cpl);
     const critical = detectCriticalMoment({
       evalBeforeForMover,
@@ -169,10 +160,7 @@ export class GameAnalyzer {
       bestMove: evalBefore.bestMove,
       evalBefore: evalBeforeForMover,
       evalAfter: evalAfterForMover,
-      evalBestAfter: {
-        kind: 'cp',
-        value: bestAfterForMoverCp,
-      },
+      evalBestAfter: evalBestAfterForMover,
       cpl,
       label,
       gamePhase: this.detectGamePhase(ply.fenBefore, ply.ply),

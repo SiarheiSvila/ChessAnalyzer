@@ -3,6 +3,8 @@ import type { AnalyzedMove } from './dto/AnalysisResult';
 import type { CoachingExplanation, CoachingMoveType, CoachingReasonCode, TacticalTheme, TacticalThemeType } from './dto/CoachingExplanation';
 import { Chess } from 'chess.js';
 
+import { scoreToBoundedCp } from './Scoring';
+
 export class CoachingClassifier {
   private static readonly COACHING_LINE_MAX_MOVES = 16;
 
@@ -41,26 +43,9 @@ export class CoachingClassifier {
    * Negative gap = good for us (best is worse, we played better)
    */
   private computeScoreGap(bestScore: UciScore, actualScore: UciScore): number {
-    const bestCp = this.scoreToCP(bestScore);
-    const actualCp = this.scoreToCP(actualScore);
+    const bestCp = scoreToBoundedCp(bestScore);
+    const actualCp = scoreToBoundedCp(actualScore);
     return bestCp - actualCp;
-  }
-
-  /**
-   * Convert engine score to centipawns from mover's perspective.
-   */
-  private scoreToCP(score: UciScore): number {
-    if (score.kind === 'cp') {
-      return score.value;
-    }
-
-    // Mate score: map to large CP value
-    // Mate in N: score = N (positive for winner)
-    if (score.kind === 'mate') {
-      return score.value > 0 ? 50000 + score.value * 1000 : -50000 - Math.abs(score.value) * 1000;
-    }
-
-    return 0;
   }
 
   /**

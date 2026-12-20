@@ -1,6 +1,6 @@
 import type { UciScore } from '../engine/uci/UciTypes';
 
-import { scoreToCp } from './Scoring';
+import { scoreToBoundedCp } from './Scoring';
 
 export interface CriticalMomentResult {
   isCritical: boolean;
@@ -13,8 +13,8 @@ export function detectCriticalMoment(input: {
   evalAfterForMover: UciScore;
   cpl: number;
 }): CriticalMomentResult {
-  const beforeCp = scoreToCp(input.evalBeforeForMover);
-  const afterCp = scoreToCp(input.evalAfterForMover);
+  const beforeCp = scoreToBoundedCp(input.evalBeforeForMover);
+  const afterCp = scoreToBoundedCp(input.evalAfterForMover);
   const swing = Math.abs(afterCp - beforeCp);
   const reasons: string[] = [];
 
