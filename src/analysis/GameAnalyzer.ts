@@ -21,6 +21,8 @@ export interface AnalyzeGameOptions {
   deepDepth?: number;
   enableDeepPass?: boolean;
   criticalCplThreshold?: number;
+  /** Upper bound on deep-pass plies; defaults to 25% of the game (at least 5). Most severe plies win. */
+  maxDeepPlies?: number;
   enableCoaching?: boolean;
   coachingMultiPv?: number;
   onProgress?: (progress: { currentPly: number; totalPlies: number; percent: number }) => void;
@@ -64,11 +66,15 @@ export class GameAnalyzer {
       });
     }
 
+    const maxDeepPlies = options.maxDeepPlies ?? Math.max(5, Math.ceil(plies.length * 0.25));
     const deepReanalyzeIndexes = enableDeepPass
       ? moves
           .map((move, index) => ({ move, index }))
           .filter(({ move }) => move.isCritical || move.cpl >= criticalCplThreshold)
+          .sort((a, b) => Math.max(b.move.cpl, b.move.evalSwingCp) - Math.max(a.move.cpl, a.move.evalSwingCp))
+          .slice(0, maxDeepPlies)
           .map(({ index }) => index)
+          .sort((a, b) => a - b)
       : [];
 
     for (let index = 0; index < deepReanalyzeIndexes.length; index += 1) {
