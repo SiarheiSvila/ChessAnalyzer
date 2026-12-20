@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 
 import type { RawAnalysisResult } from '../analysis/dto/AnalysisResult';
+import { CURRENT_ANALYSIS_VERSION } from '../analysis/dto/schema';
 import { AppError } from '../shared/errors/AppError';
 import type { AnalysisResultStore } from '../storage/AnalysisResultStore';
 import type { AnalysisJobRecord } from './JobStore';
@@ -124,7 +125,7 @@ export class AnalysisJobManager {
           jobId,
           createdAt: runningRecord.createdAt,
           completedAt: new Date().toISOString(),
-          analysisVersion: 1,
+          analysisVersion: CURRENT_ANALYSIS_VERSION,
           result,
         });
       }

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { CURRENT_ANALYSIS_VERSION } from '../../src/analysis/dto/schema';
 import { AnalysisJobManager } from '../../src/jobs/AnalysisJobManager';
 import type { AnalysisResultStore, PersistedAnalysisRecord } from '../../src/storage/AnalysisResultStore';
 
@@ -157,7 +158,7 @@ describe('AnalysisJobManager', () => {
 
     assert.equal(savedRecords.length, 1);
     assert.equal(savedRecords[0]?.jobId, jobId);
-    assert.equal(savedRecords[0]?.analysisVersion, 1);
+    assert.equal(savedRecords[0]?.analysisVersion, CURRENT_ANALYSIS_VERSION);
   });
 
   it('does not persist failed analysis to configured store', async () => {

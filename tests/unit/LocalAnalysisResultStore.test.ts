@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 
+import { CURRENT_ANALYSIS_VERSION } from '../../src/analysis/dto/schema';
 import { LocalAnalysisResultStore } from '../../src/storage/LocalAnalysisResultStore';
 
 describe('LocalAnalysisResultStore', () => {
@@ -16,7 +17,7 @@ describe('LocalAnalysisResultStore', () => {
         jobId: '11111111-1111-1111-1111-111111111111',
         createdAt: '2026-03-16T10:00:00.000Z',
         completedAt: '2026-03-16T10:00:01.000Z',
-        analysisVersion: 1,
+        analysisVersion: CURRENT_ANALYSIS_VERSION,
         result: {
           game: { headers: {} },
           settings: {

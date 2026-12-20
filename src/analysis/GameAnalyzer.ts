@@ -4,15 +4,16 @@ import { PgnParser } from '../chess/PgnParser';
 import { ReplayService } from '../chess/ReplayService';
 import { CoachingClassifier } from './CoachingClassifier';
 import { detectCriticalMoment } from './CriticalMoments';
+import { detectGamePhase, summarizePhaseAccuracy } from './GamePhase';
 import { PositionEvaluator } from './PositionEvaluator';
 import {
   calculateCpl,
   classifyMove,
-  cplToAccuracy,
   negateScore,
   scoreToBoundedCp,
   summarizeBySide,
 } from './Scoring';
+import { currentScoringSettings } from './dto/schema';
 import type { AnalyzedMove, GamePhase, RawAnalysisResult } from './dto/AnalysisResult';
 import type { UciScore } from '../engine/uci/UciTypes';
 
@@ -91,7 +92,7 @@ export class GameAnalyzer {
     const summaryBySide = summarizeBySide(moves);
     const criticalMoments = moves.filter((move) => move.isCritical).length;
     const cache = this.positionEvaluator.getCacheStats();
-    const phases = this.summarizePhaseAccuracy(moves);
+    const phases = summarizePhaseAccuracy(moves);
 
     return {
       game: {
@@ -105,6 +106,7 @@ export class GameAnalyzer {
         depth,
         deepDepth,
         deepReanalyzedPlies: deepReanalyzeIndexes.length,
+        scoring: currentScoringSettings(),
         cache,
       },
       moves,
@@ -169,7 +171,7 @@ export class GameAnalyzer {
       evalBestAfter: evalBestAfterForMover,
       cpl,
       label,
-      gamePhase: this.detectGamePhase(ply.fenBefore, ply.ply),
+      gamePhase: detectGamePhase(ply.fenBefore, ply.ply),
       isCritical: critical.isCritical,
       criticalReasons: critical.reasons,
       evalSwingCp: critical.evalSwingCp,
@@ -215,58 +217,6 @@ export class GameAnalyzer {
       result.push(plies[i].uciMove);
     }
     return result;
-  }
-
-  private summarizePhaseAccuracy(moves: AnalyzedMove[]): {
-    white: { opening: number; middlegame: number; endgame: number };
-    black: { opening: number; middlegame: number; endgame: number };
-  } {
-    const acc = (color: 'w' | 'b', phase: GamePhase): number => {
-      const subset = moves.filter((m) => m.color === color && m.gamePhase === phase);
-      if (subset.length === 0) return 0;
-      const sum = subset.reduce((s, m) => s + cplToAccuracy(m.cpl), 0);
-      return Math.round((sum / subset.length) * 10) / 10;
-    };
-
-    return {
-      white: {
-        opening: acc('w', 'opening'),
-        middlegame: acc('w', 'middlegame'),
-        endgame: acc('w', 'endgame'),
-      },
-      black: {
-        opening: acc('b', 'opening'),
-        middlegame: acc('b', 'middlegame'),
-        endgame: acc('b', 'endgame'),
-      },
-    };
-  }
-
-  private detectGamePhase(fenBefore: string, ply: number): GamePhase {
-    // Opening: first 20 half-moves (10 full moves per side)
-    if (ply <= 20) {
-      return 'opening';
-    }
-
-    // Count non-pawn, non-king material from FEN board section
-    const boardSection = fenBefore.split(' ')[0];
-    // Q=9, R=5, B=3, N=3 — total starting major/minor material per side = 39 (excl. king)
-    // Endgame threshold: total across both sides ≤ 14 points (roughly rook + minor piece each)
-    let material = 0;
-    for (const ch of boardSection) {
-      switch (ch) {
-        case 'Q': case 'q': material += 9; break;
-        case 'R': case 'r': material += 5; break;
-        case 'B': case 'b': material += 3; break;
-        case 'N': case 'n': material += 3; break;
-      }
-    }
-
-    if (material <= 14) {
-      return 'endgame';
-    }
-
-    return 'middlegame';
   }
 
   private applyUciMove(fen: string, uciMove: string): string {
