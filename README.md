@@ -61,6 +61,19 @@ Then open:
 - `http://localhost:3000/` (UI)
 - `http://localhost:3000/health` (health check)
 
+### Run from the terminal
+
+```bash
+# one-time: install Stockfish and point .env at it (macOS)
+brew install stockfish
+echo "STOCKFISH_PATH=$(which stockfish)" >> .env
+
+# start the app (installs dependencies on first run)
+./run.sh          # or: npm run start
+```
+
+Stop the server with `Ctrl+C`. To use another port: `PORT=3001 ./run.sh`.
+
 ---
 
 ## Configuration
