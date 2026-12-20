@@ -7,6 +7,18 @@
   }
 
   const gamesList = document.getElementById('gamesList');
+  const progressChart = document.getElementById('progressChart');
+  let loadedGames = [];
+
+  function renderChart() {
+    window.renderProgressChart(progressChart, loadedGames);
+  }
+
+  let resizeFrame = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(renderChart);
+  });
 
   function formatDate(dateText) {
     if (typeof dateText !== 'string' || dateText.trim().length === 0) {
@@ -108,6 +120,8 @@
         }
 
         row.remove();
+        loadedGames = loadedGames.filter((candidate) => candidate.jobId !== game.jobId);
+        renderChart();
         if (gamesList.children.length === 0) {
           gamesList.innerHTML = '<div class="empty">No stored games found.</div>';
         }
@@ -151,6 +165,8 @@
       }
 
       const games = Array.isArray(payload.games) ? payload.games : [];
+      loadedGames = games;
+      renderChart();
       if (games.length === 0) {
         gamesList.innerHTML = '<div class="empty">No stored games found.</div>';
         return;

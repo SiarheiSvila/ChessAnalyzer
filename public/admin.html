@@ -13,6 +13,18 @@
         <p>Stored analyzed games sorted by date.</p>
       </header>
 
+      <section class="admin-panel chart-panel">
+        <div class="chart-head">
+          <h2>Estimated Elo &amp; accuracy over time</h2>
+          <div class="chart-legend">
+            <span><span class="chart-key series-elo"></span>Estimated Elo (left axis)</span>
+            <span><span class="chart-key series-accuracy"></span>Accuracy (right axis)</span>
+          </div>
+        </div>
+        <p class="chart-note">Line: daily average. Dots: individual games. Bar: daily min&ndash;max. Click a dot to open that game.</p>
+        <div id="progressChart" class="chart-body"></div>
+      </section>
+
       <section class="admin-panel">
         <div class="table-head">
           <span>Players</span>
@@ -26,6 +38,7 @@
       </section>
     </main>
 
+    <script src="/admin-chart.js"></script>
     <script src="/admin.js"></script>
   </body>
 </html>
