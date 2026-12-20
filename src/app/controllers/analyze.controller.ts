@@ -425,7 +425,8 @@ export class AnalyzeController {
 
         const resolution = resolvePlayerSide(record.result.game, playerNames);
         const myColor: 'white' | 'black' = resolution.side === 'black' ? 'black' : 'white';
-        const sortDate = parseDateToIso(headers.Date, record.completedAt);
+        const playedDate = headers.EndDate ?? headers.Date;
+        const sortDate = parseDateToIso(playedDate, record.completedAt);
 
         return {
           jobId: record.jobId,
@@ -437,7 +438,7 @@ export class AnalyzeController {
           opponentElo: myColor === 'white' ? blackElo : whiteElo,
           outcome: toOutcome(record.result.game.result ?? headers.Result, myColor),
           moves: Math.ceil(record.result.moves.length / 2),
-          date: headers.Date ?? sortDate.slice(0, 10),
+          date: playedDate ?? sortDate.slice(0, 10),
           sortDate,
           identified: resolution.side !== 'unknown',
           myAccuracy: myColor === 'white'

@@ -33,7 +33,7 @@
       const day = Number.parseInt(match[3], 10);
       const parsed = new Date(Date.UTC(year, month - 1, day));
       if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+        return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
       }
     }
 
