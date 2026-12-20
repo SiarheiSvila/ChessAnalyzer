@@ -45,15 +45,23 @@ function windowValue(evaluation: PatternEval | undefined, games: number): Window
 
 export function progressFor(
   insight: Insight,
+  all: PatternEval | undefined,
   recent: PatternEval | undefined,
   baseline: PatternEval | undefined,
-  windowGames: { recent: number; baseline: number },
+  windowGames: { all: number; recent: number; baseline: number },
 ): Progress {
   const direction = recent?.direction ?? baseline?.direction ?? 'lower_is_better';
-  const base = { direction, recent: windowValue(recent, windowGames.recent), baseline: windowValue(baseline, windowGames.baseline) };
-  const unit = insight.metric.name;
+  const base = {
+    direction,
+    overall: windowValue(all, windowGames.all),
+    recent: windowValue(recent, windowGames.recent),
+    baseline: windowValue(baseline, windowGames.baseline),
+  };
+  const name = `${insight.metric.name[0].toUpperCase()}${insight.metric.name.slice(1)}`;
+  const suffix = insight.metric.unit === 'percent' ? '%' : '';
+  const show = (value: number | null): string => (value === null ? 'n/a' : `${value}${suffix}`);
   const describe = (): string =>
-    `${unit}: ${base.recent.value ?? 'n/a'} in your last ${windowGames.recent} games vs ${base.baseline.value ?? 'n/a'} before.`;
+    `${name}: ${show(base.recent.value)} in your last ${windowGames.recent} games vs ${show(base.baseline.value)} before.`;
 
   if (!recent || recent.evidence < recent.minEvidence) {
     return { ...base, status: 'not_enough_data', note: `Your last ${windowGames.recent} games have too little data on this to say. ${describe()}` };
@@ -177,7 +185,8 @@ export function computeInsights(
   const allEvals = evaluateAll(games, 'strict');
   const recentEvals = new Map(progressAvailable ? evaluateAll(recent, 'recent').map((e) => [e.id, e]) : []);
   const baselineEvals = new Map(progressAvailable ? evaluateAll(baseline, 'recent').map((e) => [e.id, e]) : []);
-  const windowGames = { recent: recent.length, baseline: baseline.length };
+  const allById = new Map(allEvals.map((e) => [e.id, e]));
+  const windowGames = { all: games.length, recent: recent.length, baseline: baseline.length };
 
   for (const evaluation of allEvals) {
     if (!evaluation.triggered || !evaluation.insight) {
@@ -189,7 +198,7 @@ export function computeInsights(
       continue;
     }
 
-    const progress = progressFor(evaluation.insight, recentEvals.get(evaluation.id), baselineEvals.get(evaluation.id), windowGames);
+    const progress = progressFor(evaluation.insight, evaluation, recentEvals.get(evaluation.id), baselineEvals.get(evaluation.id), windowGames);
     const withProgress = { ...evaluation.insight, progress };
     (progress.status === 'recovered' ? report.recovered : report.insights).push(withProgress);
   }
@@ -200,10 +209,11 @@ export function computeInsights(
       if (evaluation.emerging && evaluation.insight && !activeIds.has(evaluation.id) && evaluation.evidence >= evaluation.minEvidence) {
         const progress: Progress = {
           direction: evaluation.direction,
+          overall: windowValue(allById.get(evaluation.id), games.length),
           recent: windowValue(evaluation, recent.length),
           baseline: windowValue(baselineEvals.get(evaluation.id), baseline.length),
           status: 'emerging',
-          note: `New in your last ${recent.length} games: ${evaluation.insight.metric.name} is ${evaluation.metric ?? 'n/a'} there vs ${baselineEvals.get(evaluation.id)?.metric ?? 'n/a'} before.`,
+          note: `New in your last ${recent.length} games: ${evaluation.insight.metric.name} is ${evaluation.metric ?? 'n/a'}${evaluation.insight.metric.unit === 'percent' ? '%' : ''} there vs ${baselineEvals.get(evaluation.id)?.metric ?? 'n/a'}${evaluation.insight.metric.unit === 'percent' ? '%' : ''} before.`,
         };
         report.emerging.push({ ...evaluation.insight, confidence: 'low', progress });
       }

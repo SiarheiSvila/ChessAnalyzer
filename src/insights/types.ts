@@ -59,6 +59,8 @@ export interface WindowValue {
 export interface Progress {
   status: ProgressStatus;
   direction: 'lower_is_better' | 'higher_is_better';
+  /** The same measure over all games. */
+  overall: WindowValue;
   recent: WindowValue;
   baseline: WindowValue;
   note: string;

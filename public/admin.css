@@ -29,6 +29,23 @@ body {
   color: #94a3b8;
 }
 
+.admin-link {
+  display: inline-block;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  background: #2b3137;
+  color: #f1f5f9;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.admin-link:hover,
+.admin-link:focus-visible {
+  border-color: #3987e5;
+}
+
 .admin-panel {
   border: 1px solid #374151;
   border-radius: 10px;

@@ -264,3 +264,18 @@ describe('progression', () => {
     assert.equal(report.baselineSummary.games, 5);
   });
 });
+
+describe('progression overall value', () => {
+  it('gives an emerging weakness its all-games value, not the recent window value', () => {
+    const calm = { opening: 2, middlegame: 2, endgame: 2 };
+    const bad = { opening: 1, middlegame: 5, endgame: 1 };
+    const specs = [...Array(40).fill(calm), ...Array(5).fill(bad)];
+    const records = specs.map((errors, i) => record(`g${i}`, { moves: phasedMoves(errors), date: `2026.03.${String(i + 1).padStart(2, '0')}` }));
+    const report = computeInsights(records, { playerOverride: 'me', recentGames: 5, env: {} as NodeJS.ProcessEnv });
+    const emerging = report.emerging.find((i) => i.id === 'phase:middlegame');
+    assert.ok(emerging?.progress);
+    assert.equal(emerging.progress.recent.value, 50);
+    assert.ok((emerging.progress.overall.value ?? 0) < 30);
+    assert.equal(emerging.progress.overall.games, 45);
+  });
+});

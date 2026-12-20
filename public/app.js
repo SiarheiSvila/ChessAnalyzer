@@ -663,6 +663,17 @@
     panel.hidden = false;
   }
 
+  // `?ply=N` opens the game on that half-move (used by links from the insights page).
+  function startingIndexFromQuery(moves) {
+    const requested = Number.parseInt(new URLSearchParams(window.location.search).get('ply') || '', 10);
+    if (!Number.isFinite(requested)) {
+      return 0;
+    }
+
+    const index = moves.findIndex((move) => move.ply === requested);
+    return index >= 0 ? index : 0;
+  }
+
   function applyAnalysisResult(result, viewer) {
     state.analysis = result;
     state.viewerColor = viewer?.playerColor === 'black'
@@ -670,7 +681,7 @@
       : viewer?.playerColor === 'white'
         ? 'w'
         : EVAL_PERSPECTIVE;
-    state.selectedIndex = result.moves.length > 0 ? 0 : -1;
+    state.selectedIndex = result.moves.length > 0 ? startingIndexFromQuery(result.moves) : -1;
     state.boardFlipped = viewer?.boardFlipped === true;
     deactivateCoachingVisualization();
     renderBoardPlayers(result);

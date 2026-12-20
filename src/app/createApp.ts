@@ -45,6 +45,13 @@ export function createApp(jobManager: AnalysisJobManager, analysisResultStore?: 
     response.sendFile(path.join(publicDir, 'admin.html'));
   });
 
+  app.get('/insights', (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    response.setHeader('Pragma', 'no-cache');
+    response.setHeader('Expires', '0');
+    response.sendFile(path.join(publicDir, 'insights.html'));
+  });
+
   app.use('/api', createAnalyzeRoutes(controller));
   app.use('/api', createInsightsRoutes(insightsController));
 
