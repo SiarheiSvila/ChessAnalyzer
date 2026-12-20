@@ -14,7 +14,7 @@ A Stockfish-powered chess game analysis web app that mirrors Chess.com's "analyz
 
 ### 2. Move-by-Move Engine Analysis
 - Replay every move to capture `fenBefore`/`fenAfter` per ply
-- Evaluate each position with Stockfish at configurable depth (default 12)
+- Evaluate each position with Stockfish at configurable depth (default 10)
 - Two-pass analysis: fast pass for all plies, deep pass (depth+6, max 22) for critical plies
 - FEN-level evaluation cache (keyed by `fen|depth|movetime|multipv`) to avoid redundant engine calls
 

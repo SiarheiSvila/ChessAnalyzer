@@ -123,7 +123,7 @@ For each ply, produce: 1-indexed ply number, move in SAN notation, move in UCI f
 
 ### FR-03: Position Evaluation
 - **FR-03.1** Evaluate every position using Stockfish via the UCI protocol
-- **FR-03.2** Default analysis depth: 12; configurable via `settings.depth` (range 1–40)
+- **FR-03.2** Default analysis depth: 10; configurable via `settings.depth` (range 1–40)
 - **FR-03.3** Two-pass analysis:
   - **Fast pass** — evaluate all plies at the configured depth
   - **Deep pass** — re-evaluate critical plies at `min(depth + 6, 22)`
